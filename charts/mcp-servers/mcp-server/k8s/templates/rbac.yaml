@@ -30,7 +30,7 @@ roleRef:
   name: {{ include "kubernetes-mcp-server.fullname" . }}-discovery
 {{- range .Values.rbac.namespaces }}
 ---
-# Workload management is limited to explicitly listed namespaces.
+# Workload permissions are limited to explicitly listed namespaces.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -39,23 +39,25 @@ metadata:
   labels:
     {{- include "kubernetes-mcp-server.labels" $ | nindent 4 }}
 rules:
-  - apiGroups: ["", "apps", "batch", "networking.k8s.io"]
-    resources:
-      - configmaps
-      - events
-      - persistentvolumeclaims
-      - pods
-      - pods/log
-      - services
-      - deployments
-      - replicasets
-      - statefulsets
-      - daemonsets
-      - jobs
-      - cronjobs
-      - ingresses
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  # The agent may create/update Secrets but cannot list or read their data.
+  - apiGroups: [""]
+    resources: ["configmaps", "persistentvolumeclaims", "pods", "services"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets", "statefulsets", "daemonsets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  # Secret data is not readable/listable; the agent can only create or update it.
   - apiGroups: [""]
     resources: ["secrets"]
     verbs: ["create", "update", "patch"]

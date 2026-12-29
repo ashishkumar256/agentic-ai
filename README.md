@@ -34,13 +34,30 @@ NodePorts must be checked against the target cluster before installation. Kubern
 
 ## Credentials
 
-Create Kubernetes Secrets before installing charts. GitHub and Groq credentials are read from existing Secrets; Helm values must contain only Secret names and key names, never token values.
+Create the Secrets in the namespace where the corresponding Helm releases will run. Do not place token values in Helm values files or commit them to Git.
+
+```bash
+kubectl create secret generic github-mcp-server-credentials \
+  --namespace ai --from-literal=githubToken="$GITHUB_TOKEN"
+
+kubectl create secret generic rag-groq-credentials \
+  --namespace ai --from-literal=GROQ_API_KEY="$GROQ_API_KEY"
+
+kubectl create secret generic ai-agent-credentials \
+  --namespace ai --from-literal=GROQ_API_KEY="$GROQ_API_KEY"
+```
+
+The GitHub MCP, RAG retrieval, and AI Agent charts consume these pre-created Secrets through `secretKeyRef`. Their Helm values contain only Secret names and key names.
 
 ## Kubernetes MCP permissions
 
-The Kubernetes MCP chart grants read-only cluster discovery and namespaced workload permissions only for namespaces listed under `rbac.namespaces`. Add permissions or namespaces deliberately as workflows expand.
+The Kubernetes MCP chart grants read-only cluster discovery and namespaced workload permissions only for namespaces listed under `rbac.namespaces`. Its initial workload policy deliberately has no delete permission and does not allow reading/listing Secret data. Add permissions or namespaces deliberately as workflows expand.
+
+The default target namespace is `middleware`; ensure it exists before installing the MCP chart. The release namespace may be different from the target workload namespace.
 
 ## Install
+
+Install the common stack and RAG stack into the same namespace initially, so the RAG default Redis URL (`redis://rag-cache:6379/0`) resolves through Kubernetes service DNS. If you use different namespaces, override `global.redisUrl` with the Valkey service's fully qualified DNS name.
 
 Build chart dependencies before installing umbrella charts:
 
