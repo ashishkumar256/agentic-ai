@@ -10,7 +10,8 @@ agent-api:
     port: 8000
     nodePort: 30900
   credentials:
-    existingSecret: ai-agent-credentials
+    groqApiKey: ""
+    secretName: ai-agent-credentials
     secretKey: GROQ_API_KEY
   config:
     ragBaseUrl: http://retrieval:8000
