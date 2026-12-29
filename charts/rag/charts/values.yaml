@@ -1,0 +1,180 @@
+global:
+  vectorStore: chroma
+  ragFramework: langchain-core
+  embeddingProvider: fastembed
+  redisUrl: redis://rag-cache:6379/0
+
+valkey:
+  enabled: true
+  containerPort: 6379
+  containerName: valkey
+  image: valkey/valkey:8.1-alpine
+  persistence:
+    size: 2Gi
+    storageClassName: ""
+  service:
+    type: NodePort
+    port: 6379
+    nodePort: 30635
+
+rag-parser:
+  enabled: true
+  containerPort: 8000
+  containerName: parser
+  syncContainerName: sync
+  image:
+    repository: ashishkumar256/rag-parser
+    tag: "5"
+  service:
+    type: NodePort
+    port: 8000
+    nodePort: 30801
+  runbooks:
+    httpPort: 2020
+  storage:
+    accessMode: ReadWriteOnce
+    size: 5Gi
+    storageClassName: ""
+  rag:
+    pdfParser: pymupdf
+    pdfHeaderMargin: 55
+    pdfFooterMargin: 40
+
+rag-chunker:
+  enabled: true
+  containerPort: 8000
+  image:
+    repository: ashishkumar256/rag-chunker
+    tag: "4"
+  service:
+    type: NodePort
+    port: 8000
+    nodePort: 30802
+  parser:
+    url: "http://rag-parser:8000"
+    syncInterval: 60
+  embedder:
+    url: "http://rag-embedder:8000"
+  batchSize: 100
+  rag:
+    chunkSize: 900
+    chunkOverlap: 150
+
+rag-embedder:
+  enabled: true
+  containerPort: 8000
+  initContainers:
+    chroma:
+      name: wait-for-chroma
+    qdrant:
+      name: wait-for-qdrant
+  image:
+    repository: ashishkumar256/rag-embedder
+    tag: "3"
+  service:
+    type: NodePort
+    port: 8000
+    nodePort: 30803
+  chroma:
+    host: rag-vectordb-chroma
+    port: 8000
+  qdrant:
+    url: http://rag-vectordb:6333
+    host: rag-vectordb
+    port: 6333
+  rag:
+    embeddingDim: 384
+    collection: eks_runbooks
+    embeddingModel: BAAI/bge-small-en-v1.5
+
+rag-retrieval:
+  enabled: true
+  containerPort: 8000
+  containerName: api
+  initContainers:
+    chroma:
+      name: wait-for-chroma
+    qdrant:
+      name: wait-for-qdrant
+  image:
+    repository: ashishkumar256/rag-retrieval
+    tag: "11"
+  fullnameOverride: retrieval
+  service:
+    name: retrieval
+    type: NodePort
+    port: 8000
+    nodePort: 30800
+  qdrant:
+    url: http://rag-vectordb:6333
+    host: rag-vectordb
+    port: 6333
+  chroma:
+    host: rag-vectordb-chroma
+    port: 8000
+  rag:
+    embeddingDim: 384
+    collection: eks_runbooks
+    embeddingModel: BAAI/bge-small-en-v1.5
+    topK: 5
+  groq:
+    model: openai/gpt-oss-120b
+  credentials:
+    groqApiKey: ""
+  chunker:
+    url: "http://rag-chunker:8000"
+  distiller:
+    url: "http://rag-distiller:8000"
+
+rag-distiller:
+  enabled: true
+  containerPort: 8000
+  containerName: reranker
+  image:
+    repository: ashishkumar256/rag-distiller
+    tag: "2"
+  service:
+    type: NodePort
+    port: 8000
+    nodePort: 30804
+  reranker:
+    model: BAAI/bge-reranker-base #BAAI/bge-reranker-v2-m3
+
+chroma:
+  containerName: chroma
+  replicaCount: 1
+  containerPort: 8000
+  image:
+    repository: chromadb/chroma
+    tag: "0.5.23"
+    pullPolicy: IfNotPresent
+  service:
+    type: NodePort
+    port: 8000
+    nodePort: 30632
+  persistence:
+    accessMode: ReadWriteOnce
+    mountPath: /chroma/chroma
+    size: 10Gi
+    storageClassName: ""
+
+qdrant:
+  containerName: qdrant
+  replicaCount: 1
+  containerHttpPort: 6333
+  containerGrpcPort: 6334
+  image:
+    repository: qdrant/qdrant
+    tag: v1.20.1
+    pullPolicy: IfNotPresent
+  service:
+    type: NodePort
+    httpPort: 6333
+    grpcPort: 6334
+    httpNodePort: 30633
+    grpcNodePort: 30634
+  persistence:
+    accessMode: ReadWriteOnce
+    mountPath: /qdrant/storage
+    size: 10Gi
+    storageClassName: ""
