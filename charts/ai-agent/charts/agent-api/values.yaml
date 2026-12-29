@@ -13,5 +13,5 @@ credentials:
   secretKey: GROQ_API_KEY
 config:
   ragBaseUrl: http://retrieval:8000
-  kubernetesMcpUrl: http://k8s-mcp-server:8001
-  githubMcpUrl: http://github-mcp-server:8082
+  kubernetesMcpUrl: http://k8s-mcp-server:8001/mcp
+  githubMcpUrl: http://github-mcp-server:8082/mcp
