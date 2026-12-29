@@ -18,12 +18,10 @@ service:
   port: 8001
   nodePort: 30701
 
-# Cluster-wide permissions are limited to read-only discovery.
-# Namespaced workload permissions are granted only in these namespaces.
+# POC mode: cluster-admin is intentional so the agent can inspect, apply,
+# repair, and remove resources across namespaces while workflows evolve.
 rbac:
   create: true
-  namespaces:
-    - middleware
 
 resources:
   requests:
