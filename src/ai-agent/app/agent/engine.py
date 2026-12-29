@@ -27,7 +27,7 @@ Operating principles:
 
 SENSITIVE_KEY_PARTS = ("secret", "token", "password", "credential", "private_key", "kubeconfig")
 SENSITIVE_TEXT = re.compile(
-    r"(?i)(github_token|groq_api_key|password|token|client_secret)\\s*[:=]\\s*([^\\s,;]+)"
+    r"(?i)(github_token|groq_api_key|password|token|client_secret)\s*[:=]\s*([^\s,;]+)"
 )
 
 
@@ -40,7 +40,7 @@ def redact(value: Any) -> Any:
     if isinstance(value, list):
         return [redact(item) for item in value]
     if isinstance(value, str):
-        return SENSITIVE_TEXT.sub(r"\\1=[REDACTED]", value)
+        return SENSITIVE_TEXT.sub(r"\1=[REDACTED]", value)
     return value
 
 
