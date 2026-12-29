@@ -1,5 +1,5 @@
-{{- $secretName := required "Set credentials.existingSecret to a pre-created Kubernetes Secret" .Values.credentials.existingSecret }}
-{{- $secretKey := required "Set credentials.secretKey to the key containing the GitHub token" .Values.credentials.secretKey }}
+{{- $secretName := .Values.credentials.secretName | default "github-mcp-server-credentials" }}
+{{- $secretKey := .Values.credentials.secretKey | default "githubToken" }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
