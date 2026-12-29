@@ -30,7 +30,8 @@ groq:
   model: openai/gpt-oss-120b
 
 credentials:
-  existingSecret: rag-groq-credentials
+  groqApiKey: ""
+  secretName: rag-groq-credentials
   secretKey: GROQ_API_KEY
 
 qdrant:
