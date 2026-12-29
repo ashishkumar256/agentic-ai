@@ -14,8 +14,8 @@ service:
   nodePort: 30702
 
 credentials:
-  # Create this Secret separately; never pass the token through Helm values.
-  existingSecret: github-mcp-server-credentials
+  githubToken: ""
+  secretName: github-mcp-server-credentials
   secretKey: githubToken
 
 resources:
