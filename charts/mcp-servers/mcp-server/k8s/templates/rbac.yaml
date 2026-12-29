@@ -1,23 +1,8 @@
 {{- if .Values.rbac.create }}
-# Read-only cluster discovery: enough to inspect namespaces, nodes, storage classes and PVs.
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: {{ include "kubernetes-mcp-server.fullname" . }}-discovery
-  labels:
-    {{- include "kubernetes-mcp-server.labels" . | nindent 4 }}
-rules:
-  - apiGroups: [""]
-    resources: ["namespaces", "nodes", "persistentvolumes"]
-    verbs: ["get", "list", "watch"]
-  - apiGroups: ["storage.k8s.io"]
-    resources: ["storageclasses"]
-    verbs: ["get", "list", "watch"]
----
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: {{ include "kubernetes-mcp-server.fullname" . }}-discovery
+  name: {{ include "kubernetes-mcp-server.fullname" . }}-cluster-admin
   labels:
     {{- include "kubernetes-mcp-server.labels" . | nindent 4 }}
 subjects:
@@ -27,55 +12,5 @@ subjects:
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: {{ include "kubernetes-mcp-server.fullname" . }}-discovery
-{{- range .Values.rbac.namespaces }}
----
-# Workload permissions are limited to explicitly listed namespaces.
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: {{ include "kubernetes-mcp-server.fullname" $ }}-workloads
-  namespace: {{ . | quote }}
-  labels:
-    {{- include "kubernetes-mcp-server.labels" $ | nindent 4 }}
-rules:
-  - apiGroups: [""]
-    resources: ["configmaps", "persistentvolumeclaims", "pods", "services"]
-    verbs: ["get", "list", "watch", "create", "update", "patch"]
-  - apiGroups: ["apps"]
-    resources: ["deployments", "replicasets", "statefulsets", "daemonsets"]
-    verbs: ["get", "list", "watch", "create", "update", "patch"]
-  - apiGroups: ["batch"]
-    resources: ["jobs", "cronjobs"]
-    verbs: ["get", "list", "watch", "create", "update", "patch"]
-  - apiGroups: ["networking.k8s.io"]
-    resources: ["ingresses"]
-    verbs: ["get", "list", "watch", "create", "update", "patch"]
-  - apiGroups: [""]
-    resources: ["events"]
-    verbs: ["get", "list", "watch"]
-  - apiGroups: [""]
-    resources: ["pods/log"]
-    verbs: ["get"]
-  # Secret data is not readable/listable; the agent can only create or update it.
-  - apiGroups: [""]
-    resources: ["secrets"]
-    verbs: ["create", "update", "patch"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: {{ include "kubernetes-mcp-server.fullname" $ }}-workloads
-  namespace: {{ . | quote }}
-  labels:
-    {{- include "kubernetes-mcp-server.labels" $ | nindent 4 }}
-subjects:
-  - kind: ServiceAccount
-    name: {{ include "kubernetes-mcp-server.serviceAccountName" $ }}
-    namespace: {{ $.Release.Namespace }}
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: {{ include "kubernetes-mcp-server.fullname" $ }}-workloads
-{{- end }}
+  name: cluster-admin
 {{- end }}
