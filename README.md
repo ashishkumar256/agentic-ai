@@ -10,7 +10,7 @@ A Kubernetes-hosted agent platform built around the principle:
 - `build/`: Docker build contexts.
 - `charts/common/`: shared services such as Valkey.
 - `charts/mcp-servers/`: Kubernetes and GitHub MCP server umbrella chart.
-- `charts/rag/charts/`: existing RAG umbrella chart and its components.
+- `charts/rag/charts/`: RAG umbrella chart and its components.
 - `charts/ai-agent/`: AI Agent umbrella chart and API subchart.
 
 ## Local NodePort allocation
@@ -30,42 +30,54 @@ A Kubernetes-hosted agent platform built around the principle:
 | RAG | Chroma | 30807 |
 | AI Agent | Agent API | 30900 |
 
-NodePorts must be checked against the target cluster before installation. Kubernetes defaults to the 30000–32767 range.
+These assignments are within Kubernetes' default NodePort range (30000–32767). Check the target cluster for existing allocations before installation; conflicts have not yet been checked.
 
 ## Credentials
 
-Create the Secrets in the namespace where the corresponding Helm releases will run. Do not place token values in Helm values files or commit them to Git.
+The GitHub MCP and RAG retrieval charts create Kubernetes Secrets from credentials passed at install/upgrade time. Do not put tokens in committed values files.
+
+Example (use environment variables populated securely in your shell):
 
 ```bash
-kubectl create secret generic github-mcp-server-credentials \
-  --namespace ai --from-literal=githubToken="$GITHUB_TOKEN"
+helm upgrade --install mcp-servers charts/mcp-servers \
+  --namespace ai --create-namespace \
+  --set-string github-mcp-server.credentials.githubToken="$GITHUB_TOKEN"
 
-kubectl create secret generic rag-groq-credentials \
-  --namespace ai --from-literal=GROQ_API_KEY="$GROQ_API_KEY"
-
-kubectl create secret generic ai-agent-credentials \
-  --namespace ai --from-literal=GROQ_API_KEY="$GROQ_API_KEY"
+helm upgrade --install rag charts/rag/charts \
+  --namespace ai \
+  --set-string rag-retrieval.credentials.groqApiKey="$GROQ_API_KEY"
 ```
 
-The GitHub MCP, RAG retrieval, and AI Agent charts consume these pre-created Secrets through `secretKeyRef`. Their Helm values contain only Secret names and key names.
+When enabling the AI Agent chart, pass its Groq key in the same way:
+
+```bash
+helm upgrade --install ai-agent charts/ai-agent \
+  --namespace ai \
+  --set agent-api.enabled=true \
+  --set-string agent-api.credentials.groqApiKey="$GROQ_API_KEY"
+```
+
+**Credential handling note:** Helm stores release configuration, including values supplied with `--set-string`, in its release records. Treat access to Helm release Secrets and shell history/process arguments as sensitive. For stronger secret isolation, create Kubernetes Secrets out-of-band and use an existing-Secret reference in a later hardening pass.
 
 ## Kubernetes MCP permissions
 
-The Kubernetes MCP chart grants read-only cluster discovery and namespaced workload permissions only for namespaces listed under `rbac.namespaces`. Its initial workload policy deliberately has no delete permission and does not allow reading/listing Secret data. Add permissions or namespaces deliberately as workflows expand.
+For this learning/Poc phase, Kubernetes MCP is intentionally bound to the built-in `cluster-admin` ClusterRole. This gives the agent cluster-wide permissions to inspect, create, update, patch, and delete resources while deployment and recovery workflows are being developed.
 
-The default target namespace is `middleware`; ensure it exists before installing the MCP chart. The release namespace may be different from the target workload namespace.
+This is highly privileged. Run it only in a trusted development cluster. Replace it with workflow-specific least-privilege Roles/ClusterRoles before using it in a shared or production cluster.
 
-## Install
+## Install order
 
-Install the common stack and RAG stack into the same namespace initially, so the RAG default Redis URL (`redis://rag-cache:6379/0`) resolves through Kubernetes service DNS. If you use different namespaces, override `global.redisUrl` with the Valkey service's fully qualified DNS name.
-
-Build chart dependencies before installing umbrella charts:
+Install the common stack and RAG stack in the same namespace initially. RAG expects the common Valkey Service at `rag-cache:6379`.
 
 ```bash
 helm dependency build charts/common
 helm dependency build charts/mcp-servers
 helm dependency build charts/ai-agent
 helm dependency build charts/rag/charts
+
+helm upgrade --install common charts/common --namespace ai --create-namespace
 ```
 
-The AI Agent subchart is disabled by default until its image is available. The RAG chart uses the common Valkey service by default; set `valkey.enabled=true` in the RAG values only when running RAG without the common stack.
+Install MCP and RAG using the credential examples above. The AI Agent subchart is scaffolded but disabled by default until its application image is available. Its chart defines the intended NodePort and service endpoints without selecting an application framework or pretending a runtime exists.
+
+The RAG chart's embedded Valkey is disabled by default. Enable `valkey.enabled=true` only when running RAG without the common stack.
