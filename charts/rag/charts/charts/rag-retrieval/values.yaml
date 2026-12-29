@@ -30,7 +30,8 @@ groq:
   model: openai/gpt-oss-120b
 
 credentials:
-  groqApiKey: ""
+  existingSecret: rag-groq-credentials
+  secretKey: GROQ_API_KEY
 
 qdrant:
   url: http://rag-vectordb:6333

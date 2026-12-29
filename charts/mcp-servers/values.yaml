@@ -1,0 +1,20 @@
+kubernetes-mcp-server:
+  enabled: true
+  service:
+    type: NodePort
+    port: 8001
+    nodePort: 30701
+  rbac:
+    create: true
+    namespaces:
+      - middleware
+
+github-mcp-server:
+  enabled: true
+  service:
+    type: NodePort
+    port: 8082
+    nodePort: 30702
+  credentials:
+    existingSecret: github-mcp-server-credentials
+    secretKey: githubToken

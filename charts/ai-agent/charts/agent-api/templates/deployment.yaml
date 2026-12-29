@@ -1,0 +1,47 @@
+{{- $secretName := required "Set credentials.existingSecret to a pre-created Kubernetes Secret" .Values.credentials.existingSecret }}
+{{- $secretKey := required "Set credentials.secretKey to the key containing the Groq API key" .Values.credentials.secretKey }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "agent-api.fullname" . }}
+  labels:
+    {{- include "agent-api.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "agent-api.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "agent-api.name" . }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      containers:
+        - name: agent-api
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: GROQ_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: {{ $secretKey }}
+            - name: RAG_BASE_URL
+              value: {{ .Values.config.ragBaseUrl | quote }}
+            - name: KUBERNETES_MCP_URL
+              value: {{ .Values.config.kubernetesMcpUrl | quote }}
+            - name: GITHUB_MCP_URL
+              value: {{ .Values.config.githubMcpUrl | quote }}
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http

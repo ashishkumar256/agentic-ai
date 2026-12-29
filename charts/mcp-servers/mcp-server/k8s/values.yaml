@@ -14,14 +14,16 @@ serviceAccount:
   automount: true
 
 service:
-  type: ClusterIP
+  type: NodePort
   port: 8001
+  nodePort: 30701
 
-# Full cluster-wide permissions. The ServiceAccount is bound to
-# the built-in cluster-admin ClusterRole when enabled.
-# Disable only if you manage equivalent RBAC externally.
+# Cluster-wide permissions are limited to read-only discovery.
+# Namespaced workload permissions are granted only in these namespaces.
 rbac:
   create: true
+  namespaces:
+    - middleware
 
 resources:
   requests:

@@ -4,8 +4,10 @@ global:
   embeddingProvider: fastembed
   redisUrl: redis://rag-cache:6379/0
 
+# Valkey is provided by the common stack by default. Enable this only when
+# running the RAG chart standalone without the common stack.
 valkey:
-  enabled: true
+  enabled: false
   containerPort: 6379
   containerName: valkey
   image: valkey/valkey:8.1-alpine
@@ -120,7 +122,8 @@ rag-retrieval:
   groq:
     model: openai/gpt-oss-120b
   credentials:
-    groqApiKey: ""
+    existingSecret: rag-groq-credentials
+    secretKey: GROQ_API_KEY
   chunker:
     url: "http://rag-chunker:8000"
   distiller:
@@ -138,7 +141,7 @@ rag-distiller:
     port: 8000
     nodePort: 30804
   reranker:
-    model: BAAI/bge-reranker-base #BAAI/bge-reranker-v2-m3
+    model: BAAI/bge-reranker-base
 
 chroma:
   containerName: chroma
@@ -151,7 +154,7 @@ chroma:
   service:
     type: NodePort
     port: 8000
-    nodePort: 30632
+    nodePort: 30807
   persistence:
     accessMode: ReadWriteOnce
     mountPath: /chroma/chroma
@@ -171,8 +174,8 @@ qdrant:
     type: NodePort
     httpPort: 6333
     grpcPort: 6334
-    httpNodePort: 30633
-    grpcNodePort: 30634
+    httpNodePort: 30805
+    grpcNodePort: 30806
   persistence:
     accessMode: ReadWriteOnce
     mountPath: /qdrant/storage

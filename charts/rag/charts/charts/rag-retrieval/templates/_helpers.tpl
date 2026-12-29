@@ -8,5 +8,5 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version | replace "+" "_" }}
 {{- end -}}
 {{- define "rag-retrieval.credentialsSecretName" -}}
-{{- printf "%s-credentials" (include "rag-retrieval.fullname" .) -}}
+{{- required "Set credentials.existingSecret to a pre-created Kubernetes Secret" .Values.credentials.existingSecret -}}
 {{- end -}}

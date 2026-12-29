@@ -1,0 +1,11 @@
+valkey:
+  enabled: true
+  fullnameOverride: rag-cache
+  image: valkey/valkey:8.1-alpine
+  service:
+    type: NodePort
+    port: 6379
+    nodePort: 30635
+  persistence:
+    size: 2Gi
+    storageClassName: ""

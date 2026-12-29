@@ -9,13 +9,13 @@ nameOverride: "github-mcp-server"
 fullnameOverride: "github-mcp-server"
 
 service:
-  type: ClusterIP
+  type: NodePort
   port: 8082
+  nodePort: 30702
 
 credentials:
-  # Prefer an existing Secret for production.
-  githubToken: ""
-  existingSecret: ""
+  # Create this Secret separately; never pass the token through Helm values.
+  existingSecret: github-mcp-server-credentials
   secretKey: githubToken
 
 resources:

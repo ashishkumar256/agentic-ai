@@ -7,7 +7,7 @@ containerPort: 8000
 
 image:
   repository: ashishkumar256/rag-parser
-  tag: "4"
+  tag: "5"
   pullPolicy: IfNotPresent
 
 service:

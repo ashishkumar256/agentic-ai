@@ -1,0 +1,16 @@
+replicaCount: 1
+image:
+  repository: ashishkumar256/ai-agent
+  tag: dev
+  pullPolicy: IfNotPresent
+service:
+  type: NodePort
+  port: 8000
+  nodePort: 30900
+credentials:
+  existingSecret: ai-agent-credentials
+  secretKey: GROQ_API_KEY
+config:
+  ragBaseUrl: http://retrieval:8000
+  kubernetesMcpUrl: http://k8s-mcp-server:8001
+  githubMcpUrl: http://github-mcp-server:8082
