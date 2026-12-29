@@ -4,8 +4,8 @@ global:
   embeddingProvider: fastembed
   redisUrl: redis://rag-cache:6379/0
 
-# Valkey is provided by the common stack by default. Enable this only when
-# running the RAG chart standalone without the common stack.
+# Valkey is supplied by charts/common by default. Enable this only for a
+# standalone RAG installation that does not use the common-services release.
 valkey:
   enabled: false
   containerPort: 6379
@@ -122,7 +122,8 @@ rag-retrieval:
   groq:
     model: openai/gpt-oss-120b
   credentials:
-    existingSecret: rag-groq-credentials
+    groqApiKey: ""
+    secretName: rag-groq-credentials
     secretKey: GROQ_API_KEY
   chunker:
     url: "http://rag-chunker:8000"
