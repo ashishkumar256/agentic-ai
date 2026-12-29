@@ -1,17 +1,37 @@
 # Agentic AI Platform
 
-A Kubernetes-hosted agent platform built around the principle:
+A Python-based Kubernetes operations agent built around:
 
 **LLM decides; workflow controls; MCP executes; RAG informs.**
 
 ## Repository layout
 
-- `src/ai-agent/`: AI Agent application source.
+- `src/ai-agent/`: Python AI Agent application (FastAPI, Groq client, MCP client, RAG client).
 - `build/`: Docker build contexts.
 - `charts/common/`: shared services such as Valkey.
 - `charts/mcp-servers/`: Kubernetes and GitHub MCP server umbrella chart.
 - `charts/rag/charts/`: RAG umbrella chart and its components.
 - `charts/ai-agent/`: AI Agent umbrella chart and API subchart.
+
+## Build the Python AI Agent
+
+Run from the repository root:
+
+```bash
+docker build -f build/ai-agent/Dockerfile -t ashishkumar256/ai-agent:dev .
+```
+
+The image contains the Python FastAPI service. Push it to the registry used by your Kubernetes nodes before enabling the AI Agent Helm subchart.
+
+## Run the API
+
+The API accepts requests at `POST /v1/agent/run`. It retrieves runbook chunks from RAG, obtains tool definitions from the configured MCP servers, and lets the Groq model select and call those tools. The response includes execution evidence.
+
+```json
+{"request":"Inspect the cluster and report available StorageClasses."}
+```
+
+The current implementation is an initial vertical slice. Dedicated deployment/troubleshooting workflows, manifest validation, approval gates, GitHub publishing, and end-to-end tests are still future work.
 
 ## Local NodePort allocation
 
@@ -34,36 +54,13 @@ These assignments are within Kubernetes' default NodePort range (30000–32767).
 
 ## Credentials
 
-The GitHub MCP and RAG retrieval charts create Kubernetes Secrets from credentials passed at install/upgrade time. Do not put tokens in committed values files.
+The GitHub MCP and RAG retrieval charts create Kubernetes Secrets from credentials passed at install/upgrade time. The AI Agent reads its Groq key from its own Kubernetes Secret. Do not commit token values to Git.
 
-Example (use environment variables populated securely in your shell):
-
-```bash
-helm upgrade --install mcp-servers charts/mcp-servers \
-  --namespace ai --create-namespace \
-  --set-string github-mcp-server.credentials.githubToken="$GITHUB_TOKEN"
-
-helm upgrade --install rag charts/rag/charts \
-  --namespace ai \
-  --set-string rag-retrieval.credentials.groqApiKey="$GROQ_API_KEY"
-```
-
-When enabling the AI Agent chart, pass its Groq key in the same way:
-
-```bash
-helm upgrade --install ai-agent charts/ai-agent \
-  --namespace ai \
-  --set agent-api.enabled=true \
-  --set-string agent-api.credentials.groqApiKey="$GROQ_API_KEY"
-```
-
-**Credential handling note:** Helm stores release configuration, including values supplied with `--set-string`, in its release records. Treat access to Helm release Secrets and shell history/process arguments as sensitive. For stronger secret isolation, create Kubernetes Secrets out-of-band and use an existing-Secret reference in a later hardening pass.
+**Credential handling note:** Helm stores supplied values in its release records. Protect access to Helm release Secrets and avoid exposing credentials through shell history or process arguments.
 
 ## Kubernetes MCP permissions
 
-For this learning/Poc phase, Kubernetes MCP is intentionally bound to the built-in `cluster-admin` ClusterRole. This gives the agent cluster-wide permissions to inspect, create, update, patch, and delete resources while deployment and recovery workflows are being developed.
-
-This is highly privileged. Run it only in a trusted development cluster. Replace it with workflow-specific least-privilege Roles/ClusterRoles before using it in a shared or production cluster.
+For this learning/POC phase, Kubernetes MCP is intentionally bound to the built-in `cluster-admin` ClusterRole. This is highly privileged; use it only in a trusted development cluster.
 
 ## Install order
 
@@ -78,6 +75,13 @@ helm dependency build charts/rag/charts
 helm upgrade --install common charts/common --namespace ai --create-namespace
 ```
 
-Install MCP and RAG using the credential examples above. The AI Agent subchart is scaffolded but disabled by default until its application image is available. Its chart defines the intended NodePort and service endpoints without selecting an application framework or pretending a runtime exists.
+Install MCP and RAG using the credential values documented in their charts. Build and push the Python Agent image before enabling the AI Agent chart:
 
-The RAG chart's embedded Valkey is disabled by default. Enable `valkey.enabled=true` only when running RAG without the common stack.
+```bash
+helm upgrade --install ai-agent charts/ai-agent \
+  --namespace ai \
+  --set agent-api.enabled=true \
+  --set-string agent-api.credentials.groqApiKey="$GROQ_API_KEY"
+```
+
+The Agent MCP client currently expects Streamable HTTP endpoints at the configured `/mcp` URLs. Confirm that the deployed Kubernetes and GitHub MCP POC servers expose that transport and route; adapt the client transport if they use SSE or another endpoint.
