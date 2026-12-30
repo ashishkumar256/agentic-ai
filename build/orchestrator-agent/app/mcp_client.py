@@ -1,47 +1,93 @@
+import copy
 import json
 from contextlib import AsyncExitStack
 from typing import Any
+from jsonschema import Draft202012Validator, ValidationError, SchemaError
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 from app.config import settings
 
+def _allows_null(schema: dict) -> bool:
+    if schema.get("nullable") is True:
+        return True
+    value_type=schema.get("type")
+    if value_type == "null" or (isinstance(value_type,list) and "null" in value_type):
+        return True
+    for key in ("anyOf","oneOf"):
+        if any(_allows_null(part) for part in schema.get(key,[]) if isinstance(part,dict)):
+            return True
+    return False
+
+def normalize_arguments(schema: dict, arguments: dict[str, Any]) -> dict[str, Any]:
+    """Drop explicit nulls for optional non-nullable properties, then validate the contract."""
+    if not isinstance(arguments,dict):
+        raise ValueError("Tool arguments must be a JSON object")
+    normalized=dict(arguments)
+    properties=schema.get("properties",{})
+    required=set(schema.get("required",[]))
+    for key,value in list(normalized.items()):
+        prop=properties.get(key)
+        if value is None and isinstance(prop,dict) and key not in required and not _allows_null(prop):
+            normalized.pop(key)
+    Draft202012Validator(schema).validate(normalized)
+    return normalized
+
+def _groq_schema(schema: dict) -> dict:
+    """Remove JSON Schema metadata that is not part of the callable input contract."""
+    result=copy.deepcopy(schema)
+    result.pop("$schema",None)
+    result.pop("$id",None)
+    result.pop("title",None)
+    return result
+
 class MCPConnection:
     def __init__(self):
-        self.stack = AsyncExitStack()
-        self.session = None
-        self.tools = []
+        self.stack=AsyncExitStack()
+        self.session=None
+        self.tools=[]
+        self.schemas={}
 
     async def __aenter__(self):
         await self.stack.__aenter__()
-        read_stream, write_stream, _ = await self.stack.enter_async_context(
-            streamablehttp_client(settings.kubernetes_mcp_url, timeout=settings.mcp_timeout_seconds)
+        read_stream,write_stream,_=await self.stack.enter_async_context(
+            streamablehttp_client(settings.kubernetes_mcp_url,timeout=settings.mcp_timeout_seconds)
         )
-        self.session = await self.stack.enter_async_context(ClientSession(read_stream, write_stream))
+        self.session=await self.stack.enter_async_context(ClientSession(read_stream,write_stream))
         await self.session.initialize()
-        discovered = await self.session.list_tools()
-        self.tools = [{
-            "type": "function",
-            "function": {
-                "name": tool.name,
-                "description": (tool.description or "Kubernetes operation")[:1200],
-                "parameters": tool.inputSchema or {"type": "object", "properties": {}},
-            },
-        } for tool in discovered.tools]
+        discovered=await self.session.list_tools()
+        for tool in discovered.tools:
+            schema=tool.inputSchema or {"type":"object","properties":{}}
+            if not isinstance(schema,dict) or schema.get("type")!="object":
+                raise ValueError(f"MCP tool {tool.name} must expose an object input schema")
+            try:
+                Draft202012Validator.check_schema(schema)
+            except SchemaError as exc:
+                raise ValueError(f"MCP tool {tool.name} has an invalid input schema: {exc.message}") from exc
+            self.schemas[tool.name]=schema
+            self.tools.append({
+                "type":"function",
+                "function":{
+                    "name":tool.name,
+                    "description":(tool.description or "Kubernetes operation")[:1200],
+                    "parameters":_groq_schema(schema),
+                },
+            })
         return self
 
-    async def __aexit__(self, exc_type, exc, tb):
+    async def __aexit__(self,exc_type,exc,tb):
         await self.stack.aclose()
 
-    async def call(self, name: str, arguments: dict[str, Any]) -> str:
-        if name not in {t["function"]["name"] for t in self.tools}:
+    async def call(self,name:str,arguments:dict[str,Any])->str:
+        schema=self.schemas.get(name)
+        if schema is None:
             raise ValueError(f"Tool '{name}' was not discovered from the connected MCP server")
-        result = await self.session.call_tool(name, arguments)
-        structured = getattr(result, "structuredContent", None)
-        if structured is not None:
-            payload = structured
-        else:
-            payload = [getattr(item, "text", str(item)) for item in result.content]
-        rendered = json.dumps(payload, ensure_ascii=False, default=str)
-        if getattr(result, "isError", False):
-            return json.dumps({"ok": False, "error": rendered}, ensure_ascii=False)
+        safe_arguments=normalize_arguments(schema,arguments)
+        result=await self.session.call_tool(name,safe_arguments)
+        structured=getattr(result,"structuredContent",None)
+        payload=structured if structured is not None else [
+            getattr(item,"text",str(item)) for item in result.content
+        ]
+        rendered=json.dumps(payload,ensure_ascii=False,default=str)
+        if getattr(result,"isError",False):
+            return json.dumps({"ok":False,"error":rendered},ensure_ascii=False)
         return rendered[:settings.max_tool_result_chars]

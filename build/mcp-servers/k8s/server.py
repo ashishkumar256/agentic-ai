@@ -254,6 +254,16 @@ def get_resource_events(kind: str, name: str, namespace: str) -> dict:
         return {"ok":False,"error":f"Unable to fetch events: {exc.reason}","status":exc.status}
 
 @mcp.tool()
+def list_node(label_selector: str = "", limit: int = 50) -> dict:
+    """Discover Nodes only when a Node name is unknown. Supports a Kubernetes label selector and a bounded result count (1-200)."""
+    if not 1 <= limit <= 200: return {"ok":False,"error":"limit must be between 1 and 200"}
+    result=core.list_node(label_selector=label_selector or None,limit=limit)
+    return {"nodes":[{"name":n.metadata.name,"labels":n.metadata.labels or {},
+        "ready":next((c.status=="True" for c in (n.status.conditions or []) if c.type=="Ready"),False),
+        "unschedulable":n.spec.unschedulable} for n in result.items],
+        "continue":bool(result.metadata._continue)}
+
+@mcp.tool()
 def list_pod(namespace: str, label_selector: str = "", field_selector: str = "", limit: int = 50) -> dict:
     """Discover Pods only when the Pod name is unknown. Namespace is required; use selectors to narrow results. Maximum 200 results."""
     if not 1 <= limit <= 200: return {"ok":False,"error":"limit must be between 1 and 200"}

@@ -25,7 +25,7 @@ The source directories `build/orchestrator-agent` and `build/mcp-servers/k8s` ha
 
 ### Initial Kubernetes MCP tool surface
 
-Targeted reads include `get_ns`, `get_pod`, `get_deploy`, `get_sts`, `get_ds`, `get_svc`, `get_pvc`, `get_pv`, `get_node`, `get_storage_class`, `get_rs`, `get_job`, `get_cronjob`, and `get_cm`. Discovery is through bounded `list_pod` and `list_storage_class`. Workload ownership and diagnostics are handled by `get_workload_pods`, `get_pod_logs`, and `get_resource_events`. `apply_manifest` is state-changing and requires approval through WebSocket.
+Targeted reads include `get_ns`, `get_pod`, `get_deploy`, `get_sts`, `get_ds`, `get_svc`, `get_pvc`, `get_pv`, `get_node`, `get_storage_class`, `get_rs`, `get_job`, `get_cronjob`, and `get_cm`. Discovery is through bounded `list_pod`, `list_node`, and `list_storage_class`. Workload ownership and diagnostics are handled by `get_workload_pods`, `get_pod_logs`, and `get_resource_events`. `apply_manifest` is state-changing and requires approval through WebSocket.
 
 ### Important implementation caveats
 
