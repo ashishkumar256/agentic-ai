@@ -30,7 +30,7 @@ The server exposes Streamable HTTP at `http://localhost:8082/mcp`.
 From the repository root:
 
 ```bash
-docker build -t custom-github-mcp-server:dev ./build/github
+docker build -t custom-github-mcp-server:dev -f build/mcp-servers/github/Dockerfile build/mcp-servers/github
 ```
 
 ## Security
