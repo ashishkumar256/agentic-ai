@@ -136,6 +136,33 @@ Minimum acceptance tests:
 - **GitHub MCP Server:** later provide repository and source-control capabilities. It must be discovered and selected only when relevant to a request.
 - Additional MCP servers should integrate through the same discovery, schema, planning, execution, approval, error, and result contracts. The orchestrator must not require a rewrite for each new server.
 
+
+## Build and deploy (first v2 milestone)
+
+Build the two images from their dedicated clean contexts:
+
+```bash
+docker build -t ashishkumar256/k8s-mcp-server:dev_v2 -f build/mcp-servers/k8s/Dockerfile build/mcp-servers/k8s
+docker build -t ashishkumar256/orchestrator-agent:dev_v2 -f build/orchestrator-agent/Dockerfile build/orchestrator-agent
+docker push ashishkumar256/k8s-mcp-server:dev_v2
+docker push ashishkumar256/orchestrator-agent:dev_v2
+```
+
+Deploy only Kubernetes MCP and the standalone Orchestrator Agent chart:
+
+```bash
+helm dependency build charts/mcp-servers
+helm upgrade --install mcp-servers charts/mcp-servers --namespace ai --create-namespace
+helm upgrade --install orchestrator-agent charts/orchestrator-agent --namespace ai --set-string credentials.groqApiKey="$GROQ_API_KEY"
+```
+
+- Kubernetes MCP NodePort: `30701` (service port `8001`, container port `8000`).
+- Orchestrator Agent NodePort: `30900`.
+- GitHub MCP chart is disabled by default in `charts/mcp-servers/values.yaml`.
+- RAG is not wired into the new orchestrator runtime; its existing source/chart are retained for later re-enablement.
+
+The commands above are documented but have **not** been executed from this environment. Image builds, pushes, Helm dependency resolution/rendering, and cluster deployment remain to be verified in the user's environment.
+
 ## Development rules
 
 - Work on `dev_v2` unless explicitly instructed otherwise.

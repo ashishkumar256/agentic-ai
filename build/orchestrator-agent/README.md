@@ -30,4 +30,4 @@ The WebSocket keeps bounded user/assistant history. Tool transcripts are scoped 
 The system prompt asks the model to batch independent read-only context gathering, plan after observing facts, adapt to errors, and verify the outcome. The application enforces approval for tools not named `get_*` or `list_*`. This initial classification is deliberately conservative but should be replaced by MCP tool annotations / an explicit policy registry before introducing additional MCP servers.
 
 ## Development
-Build context: `build/orchestrator-agent`.
+Build context: `build/orchestrator-agent`. Image tag used by the v2 Helm values: `dev_v2`.
