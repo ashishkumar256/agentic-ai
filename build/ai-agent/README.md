@@ -36,8 +36,10 @@ MCP connections and tool definitions are initialized for each request. The graph
 
 Python 3.11+ is required.
 
+From the repository root:
+
 ```bash
-cd src/ai-agent
+cd build/ai-agent
 python -m venv .venv
 . .venv/bin/activate
 pip install -r requirements.txt
@@ -49,10 +51,12 @@ export RAG_BASE_URL="http://localhost:30800"
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
-Build the container from the repository root (the Dockerfile is kept under `build/`):
+The source files live directly in this directory. The Dockerfile assembles them into the `app` Python package expected by the imports.
+
+Build the container from the repository root:
 
 ```bash
-docker build -f build/ai-agent/Dockerfile -t ashishkumar256/ai-agent:dev .
+docker build -f build/ai-agent/Dockerfile -t ashishkumar256/ai-agent:dev build/ai-agent
 ```
 
 Submit a request to `POST /v1/agent/run`:
