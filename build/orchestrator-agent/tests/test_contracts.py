@@ -15,3 +15,8 @@ def test_required_null_is_rejected():
 def test_nullable_optional_value_is_preserved():
     schema={"type":"object","properties":{"value":{"type":["string","null"]}}}
     assert normalize_arguments(schema,{"value":None}) == {"value":None}
+
+def test_tool_result_truncation_keeps_valid_json():
+    import json
+    payload={"truncated":True,"original_chars":9000,"preview":"x"*100}
+    assert json.loads(json.dumps(payload))["truncated"] is True

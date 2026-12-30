@@ -97,4 +97,10 @@ class MCPConnection:
         rendered=json.dumps(payload,ensure_ascii=False,default=str)
         if getattr(result,"isError",False):
             return json.dumps({"ok":False,"error":rendered},ensure_ascii=False)
-        return rendered[:settings.max_tool_result_chars]
+        limit=settings.max_tool_result_chars
+        if len(rendered) <= limit:
+            return rendered
+        # Keep the tool message valid JSON while signaling that more targeted
+        # diagnostics may be needed instead of cutting JSON mid-document.
+        return json.dumps({"truncated":True,"original_chars":len(rendered),
+                           "preview":rendered[:max(128,limit//3)]},ensure_ascii=False)

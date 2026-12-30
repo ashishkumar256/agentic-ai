@@ -126,7 +126,7 @@ For future MCP servers, replace name-prefix side-effect inference with explicit 
 
 - Return pinpoint status, not whole-cluster output.
 - Resolve Pod ownership inside Kubernetes MCP; do not make the LLM correlate all Pods.
-- Bound Pod logs, list results, events, tool results and conversation history.
+- Bound Pod logs, list results, events, tool results and conversation history. Oversized tool results are wrapped in a valid JSON truncation envelope rather than cut mid-JSON.
 - Prefer structured results over duplicated text renderings.
 - Validate tool arguments against discovered JSON Schemas before MCP execution.
 - Drop explicit null values for optional non-nullable arguments; reject invalid required values.
