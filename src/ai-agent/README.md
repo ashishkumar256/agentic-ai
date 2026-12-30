@@ -1,6 +1,38 @@
 # AI Agent (Python)
 
-The AI Agent is implemented in Python. It uses FastAPI for the HTTP API, Groq's OpenAI-compatible chat-completions API for reasoning, the official MCP Python SDK for Kubernetes/GitHub tool calls, and the existing RAG retrieval API for runbook context.
+The AI Agent is implemented in Python. It uses FastAPI for the HTTP API, **LangGraph for workflow orchestration**, Groq's OpenAI-compatible chat-completions API for reasoning, the official MCP Python SDK for Kubernetes/GitHub tool calls, and the existing RAG retrieval API for runbook context.
+
+## Architecture
+
+The orchestration graph currently follows this path:
+
+```text
+START
+  |
+Retrieve RAG context
+  |
+Discover Kubernetes and GitHub MCP tools
+  |
+Call Groq LLM
+  |
+  +---- LLM requests tools ----> Execute MCP tools ----+
+  |                                                    |
+  +<---------------------------------------------------+
+  |
+  +---- No tool call / iteration limit
+  |
+Finalize response
+  |
+ END
+```
+
+- **Groq LLM** interprets the request and selects tools when needed.
+- **LangGraph** controls workflow order, state transitions and the bounded tool loop.
+- **RAG** supplies runbook context; it does not execute operations.
+- **MCP** exposes Kubernetes and GitHub operations and executes selected tools.
+- The workflow records tool execution evidence; the LLM must not claim success without tool confirmation.
+
+The graph is currently compiled in-process without a persistent checkpointer. Durable conversation/workflow recovery, human approval gates and dedicated infrastructure workflows are planned follow-up work.
 
 ## Local development
 
@@ -31,25 +63,25 @@ Submit a request to `POST /v1/agent/run`:
 {"request":"Inspect the cluster and report available StorageClasses."}
 ```
 
-The agent retrieves runbook chunks first, then exposes configured MCP tools to Groq. Tool calls are executed by the MCP servers, not by the LLM itself. The response includes a tool execution trace.
-
 ## Current implementation scope
 
 Implemented:
 - FastAPI request and health endpoints.
+- LangGraph workflow for RAG retrieval, MCP tool discovery, LLM reasoning, bounded tool execution and final response.
 - Groq chat-completions client with function/tool calling.
 - MCP Streamable HTTP client for Kubernetes and GitHub servers.
 - RAG retrieval through the existing `POST /ask` endpoint, requesting chunks without a second LLM answer.
-- Bounded tool-call iterations and execution evidence.
+- Tool execution evidence in the API response.
 
 Not implemented yet:
 - Dedicated Kubernetes deployment/troubleshooting workflow state machines.
 - Manifest generation and schema/server-side validation.
 - Approval policies and destructive-operation gates.
+- Persistent graph checkpointer and restart recovery.
 - GitHub commit/push workflow.
 - Automated integration and end-to-end tests.
 
-These will be added as explicit Python workflow modules, rather than hiding the complete orchestration inside one large prompt.
+These will be added as explicit workflow nodes and subgraphs, rather than hiding the complete orchestration inside one large prompt.
 
 ## Configuration
 
