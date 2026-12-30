@@ -70,14 +70,12 @@ class AgentEngine:
     def _build_graph(self):
         workflow = StateGraph(AgentState)
         workflow.add_node("retrieve_context", self._retrieve_context)
-        workflow.add_node("discover_tools", self._discover_tools)
         workflow.add_node("call_llm", self._call_llm)
         workflow.add_node("execute_tools", self._execute_tools)
         workflow.add_node("finalize", self._finalize)
 
         workflow.add_edge(START, "retrieve_context")
-        workflow.add_edge("retrieve_context", "discover_tools")
-        workflow.add_edge("discover_tools", "call_llm")
+        workflow.add_edge("retrieve_context", "call_llm")
         workflow.add_conditional_edges(
             "call_llm",
             self._route_after_llm,
@@ -96,10 +94,6 @@ class AgentEngine:
             + json.dumps(context, ensure_ascii=False, default=str)[:30000],
         })
         return {"context": context, "messages": messages}
-
-    async def _discover_tools(self, state: AgentState) -> dict[str, Any]:
-        tools, sessions = await self.mcp.list_tools()
-        return {"tools": tools, "sessions": sessions}
 
     async def _call_llm(self, state: AgentState) -> dict[str, Any]:
         completion = await self.llm.complete(state["messages"], state.get("tools", []))
@@ -126,7 +120,7 @@ class AgentEngine:
         return {
             "messages": [*state["messages"], assistant_message],
             "last_tool_calls": tool_calls,
-            "final_answer": message.content or "" if not tool_calls else "",
+            "final_answer": (message.content or "") if not tool_calls else "",
         }
 
     def _route_after_llm(self, state: AgentState) -> str:
@@ -200,6 +194,8 @@ class AgentEngine:
         return {"final_answer": answer}
 
     async def run(self, request: str) -> tuple[str, list[ToolExecution]]:
+        tools, sessions = await self.mcp.list_tools()
+        stack = sessions["__stack__"]
         initial_state: AgentState = {
             "request": request,
             "messages": [
@@ -207,17 +203,15 @@ class AgentEngine:
                 {"role": "user", "content": request},
             ],
             "context": [],
-            "tools": [],
+            "tools": tools,
+            "sessions": sessions,
             "last_tool_calls": [],
             "iterations": 0,
             "final_answer": "",
             "executions": [],
         }
-        stack = None
         try:
             result = await self.graph.ainvoke(initial_state)
-            stack = result.get("sessions", {}).get("__stack__")
             return result.get("final_answer", ""), result.get("executions", [])
         finally:
-            if stack is not None:
-                await stack.aclose()
+            await stack.aclose()
