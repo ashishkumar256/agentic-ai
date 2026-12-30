@@ -6,8 +6,9 @@ A Python-based Kubernetes operations agent built around:
 
 ## Repository layout
 
-- `src/ai-agent/`: Python AI Agent application (FastAPI, Groq client, MCP client, RAG client).
-- `build/`: Docker build contexts.
+- `build/ai-agent/`: Python AI Agent application and its Docker build context (FastAPI, LangGraph, Groq client, MCP client, RAG client).
+- `build/mcp-servers/`: Kubernetes and GitHub MCP server source and Docker build contexts.
+- `build/rag/`: RAG service Docker build contexts.
 - `charts/common/`: shared services such as Valkey.
 - `charts/mcp-servers/`: Kubernetes and GitHub MCP server umbrella chart.
 - `charts/rag/charts/`: RAG umbrella chart and its components.
@@ -15,15 +16,25 @@ A Python-based Kubernetes operations agent built around:
 
 ## Build the Python AI Agent
 
-Run from the repository root:
+Run from the repository root. The final argument selects `build/ai-agent` as the Docker build context, so its `.dockerignore` is applied:
 
 ```bash
-docker build -f build/ai-agent/Dockerfile -t ashishkumar256/ai-agent:dev .
+docker build -f build/ai-agent/Dockerfile -t ashishkumar256/ai-agent:dev build/ai-agent
 ```
 
 The image contains the Python FastAPI service. Push it to the registry used by your Kubernetes nodes before enabling the AI Agent Helm subchart.
 
 ## Run the API
+
+For local development:
+
+```bash
+cd build/ai-agent
+python -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
 
 The API accepts requests at `POST /v1/agent/run`. It retrieves runbook chunks from RAG, obtains tool definitions from the configured MCP servers, and lets the Groq model select and call those tools. The response includes execution evidence.
 
