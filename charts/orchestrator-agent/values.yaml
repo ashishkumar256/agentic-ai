@@ -17,5 +17,7 @@ credentials:
 
 config:
   ragBaseUrl: http://retrieval:8000
+  activeMcpServers:
+    - kubernetes
   kubernetesMcpUrl: http://k8s-mcp-server:8001/mcp
   githubMcpUrl: http://github-mcp-server:8082/mcp
