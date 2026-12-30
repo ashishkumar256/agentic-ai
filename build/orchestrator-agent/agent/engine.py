@@ -1,5 +1,6 @@
 import json
 import re
+from collections.abc import Awaitable, Callable
 from typing import Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -25,12 +26,15 @@ Operating principles:
 - Never reveal Secret values, tokens, passwords, private keys, or credentials.
 - If the request is ambiguous in a way that could cause destructive or broad changes, ask for clarification rather than guessing.
 - Keep tool calls bounded and stop when the task is complete or cannot safely progress.
+- A tool rejected by the user must not be retried or bypassed.
 """
 
 SENSITIVE_KEY_PARTS = ("secret", "token", "password", "credential", "private_key", "kubeconfig")
 SENSITIVE_TEXT = re.compile(
     r"(?i)(github_token|groq_api_key|password|token|client_secret)\s*[:=]\s*([^\s,;]+)"
 )
+# These are observational follow-up operations and do not mutate infrastructure.
+AUTO_APPROVE_TOOLS = {"get_pod_events", "get_pod_logs", "wait_for_deployment_ready"}
 
 
 def redact(value: Any) -> Any:
@@ -46,6 +50,30 @@ def redact(value: Any) -> Any:
     return value
 
 
+def approval_preview(tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    """Hide manifest bodies and credential-like fields from terminal approval prompts."""
+    if tool_name.endswith("apply_manifest"):
+        manifest = arguments.get("manifest", "")
+        resources = []
+        try:
+            import yaml
+            for document in yaml.safe_load_all(manifest):
+                if not isinstance(document, dict):
+                    continue
+                metadata = document.get("metadata") or {}
+                resources.append({
+                    "kind": document.get("kind", "Resource"),
+                    "name": metadata.get("name", "unknown"),
+                    "namespace": metadata.get("namespace") or arguments.get("namespace", "default"),
+                })
+        except Exception:
+            resources.append({"kind": "Resource", "name": "manifest details unavailable"})
+        return {"resources": resources}
+
+    safe = redact(arguments)
+    return safe if isinstance(safe, dict) else {"arguments": safe}
+
+
 class AgentState(TypedDict, total=False):
     request: str
     messages: list[dict[str, Any]]
@@ -56,6 +84,9 @@ class AgentState(TypedDict, total=False):
     iterations: int
     final_answer: str
     executions: list[ToolExecution]
+    approval_handler: Callable[[str, dict[str, Any], int], Awaitable[bool]] | None
+    progress_handler: Callable[[dict[str, Any]], Awaitable[None]] | None
+    step_number: int
 
 
 class AgentEngine:
@@ -85,7 +116,13 @@ class AgentEngine:
         workflow.add_edge("finalize", END)
         return workflow.compile()
 
+    async def _emit(self, state: AgentState, event: dict[str, Any]) -> None:
+        handler = state.get("progress_handler")
+        if handler is not None:
+            await handler(event)
+
     async def _retrieve_context(self, state: AgentState) -> dict[str, Any]:
+        await self._emit(state, {"type": "status", "message": "Retrieving relevant runbook context..."})
         context = await self.rag.retrieve(state["request"])
         context_message = {
             "role": "system",
@@ -96,6 +133,7 @@ class AgentEngine:
         return {"context": context, "messages": messages}
 
     async def _call_llm(self, state: AgentState) -> dict[str, Any]:
+        await self._emit(state, {"type": "status", "message": "Reasoning about the next step..."})
         completion = await self.llm.complete(state["messages"], state.get("tools", []))
         message = completion.choices[0].message
         assistant_message: dict[str, Any] = {"role": "assistant", "content": message.content}
@@ -132,41 +170,98 @@ class AgentEngine:
         messages = list(state["messages"])
         executions = list(state.get("executions", []))
         sessions = state["sessions"]
+        step_number = state.get("step_number", 0)
 
         for call in state.get("last_tool_calls", []):
             name = call["name"]
             server, separator, tool_name = name.partition("__")
             arguments: dict[str, Any] = {}
+            result_text = ""
+            step_number += 1
+            preview: dict[str, Any] = {}
+
             try:
                 if not separator:
                     raise ValueError(f"Invalid MCP tool name: {name}")
                 arguments = json.loads(call["arguments"] or "{}")
                 if not isinstance(arguments, dict):
                     raise ValueError("MCP tool arguments must be a JSON object")
+                preview = approval_preview(tool_name, arguments)
 
-                result = await self.mcp.call_tool(sessions, name, arguments)
-                safe_result = (
-                    "[REDACTED: output from a Secret-related MCP tool]"
-                    if "secret" in name.lower()
-                    else str(redact(result))
-                )
-                executions.append(ToolExecution(
-                    server=server,
-                    tool=tool_name,
-                    arguments=redact(arguments),
-                    success=True,
-                    result=safe_result,
-                ))
-                tool_content = result
+                await self._emit(state, {
+                    "type": "step_started",
+                    "step": step_number,
+                    "server": server,
+                    "tool": tool_name,
+                    "arguments": preview,
+                })
+
+                approved = True
+                if tool_name not in AUTO_APPROVE_TOOLS:
+                    approval_handler = state.get("approval_handler")
+                    if approval_handler is None:
+                        approved = False
+                        result_text = "Tool execution not performed: interactive approval is required. Use /ws/chat."
+                    else:
+                        approved = await approval_handler(name, preview, step_number)
+
+                if not approved:
+                    result_text = "User rejected this action. The operation was not executed."
+                    executions.append(ToolExecution(
+                        server=server, tool=tool_name, arguments=preview,
+                        success=False, result=result_text,
+                    ))
+                    await self._emit(state, {
+                        "type": "step_failed", "step": step_number,
+                        "server": server, "tool": tool_name, "result": result_text,
+                    })
+                    tool_content = result_text
+                elif result_text:
+                    executions.append(ToolExecution(
+                        server=server, tool=tool_name, arguments=preview,
+                        success=False, result=result_text,
+                    ))
+                    await self._emit(state, {
+                        "type": "step_failed", "step": step_number,
+                        "server": server, "tool": tool_name, "result": result_text,
+                    })
+                    tool_content = result_text
+                else:
+                    await self._emit(state, {
+                        "type": "status", "message": f"Executing {tool_name}..."
+                    })
+                    result = await self.mcp.call_tool(sessions, name, arguments)
+                    safe_result = (
+                        "[REDACTED: output from a Secret-related MCP tool]"
+                        if "secret" in name.lower()
+                        else str(redact(result))
+                    )
+                    executions.append(ToolExecution(
+                        server=server, tool=tool_name, arguments=preview,
+                        success=True, result=safe_result,
+                    ))
+                    result_text = str(result)
+                    await self._emit(state, {
+                        "type": "step_completed", "step": step_number,
+                        "server": server, "tool": tool_name,
+                        "result": safe_result[:4000],
+                    })
+                    tool_content = result_text
             except Exception as exc:
                 error_text = f"{type(exc).__name__}: {exc}"
+                result_text = str(redact(error_text))
                 executions.append(ToolExecution(
                     server=server or "unknown",
                     tool=tool_name or name,
-                    arguments=redact(arguments),
+                    arguments=preview or redact(arguments),
                     success=False,
-                    result=str(redact(error_text)),
+                    result=result_text,
                 ))
+                await self._emit(state, {
+                    "type": "step_failed", "step": step_number,
+                    "server": server or "unknown", "tool": tool_name or name,
+                    "result": result_text,
+                })
                 tool_content = f"Tool execution failed: {error_text}"
 
             messages.append({
@@ -180,6 +275,7 @@ class AgentEngine:
             "executions": executions,
             "iterations": state.get("iterations", 0) + 1,
             "last_tool_calls": [],
+            "step_number": step_number,
         }
 
     async def _finalize(self, state: AgentState) -> dict[str, Any]:
@@ -191,17 +287,27 @@ class AgentEngine:
                 if state.get("last_tool_calls")
                 else "The model returned an empty response."
             )
+        await self._emit(state, {"type": "final_response", "response": answer})
         return {"final_answer": answer}
 
-    async def run(self, request: str) -> tuple[str, list[ToolExecution]]:
+    async def run(
+        self,
+        request: str,
+        messages: list[dict[str, Any]] | None = None,
+        approval_handler: Callable[[str, dict[str, Any], int], Awaitable[bool]] | None = None,
+        progress_handler: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+    ) -> tuple[str, list[ToolExecution]]:
         tools, sessions = await self.mcp.list_tools()
         stack = sessions["__stack__"]
+        initial_messages = messages if messages is not None else [
+            {"role": "system", "content": SYSTEM_PROMPT},
+        ]
+        if not initial_messages or initial_messages[0].get("role") != "system":
+            await stack.aclose()
+            raise ValueError("Conversation history must start with the system prompt")
         initial_state: AgentState = {
             "request": request,
-            "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": request},
-            ],
+            "messages": [*initial_messages, {"role": "user", "content": request}],
             "context": [],
             "tools": tools,
             "sessions": sessions,
@@ -209,9 +315,15 @@ class AgentEngine:
             "iterations": 0,
             "final_answer": "",
             "executions": [],
+            "approval_handler": approval_handler,
+            "progress_handler": progress_handler,
+            "step_number": 0,
         }
         try:
             result = await self.graph.ainvoke(initial_state)
+            # Preserve the conversation, including tool calls and tool results, for this socket.
+            if messages is not None:
+                messages[:] = result.get("messages", initial_state["messages"])
             return result.get("final_answer", ""), result.get("executions", [])
         finally:
             await stack.aclose()
