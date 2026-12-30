@@ -3,6 +3,7 @@ import re
 from collections.abc import Awaitable, Callable
 from typing import Any, TypedDict
 
+from fastapi import WebSocketDisconnect
 from langgraph.graph import END, START, StateGraph
 
 from app.clients.llm import LLMClient
@@ -70,6 +71,12 @@ def approval_preview(tool_name: str, arguments: dict[str, Any]) -> dict[str, Any
             resources.append({"kind": "Resource", "name": "manifest details unavailable"})
         return {"resources": resources}
 
+    if tool_name in {"create_or_update_file", "create_file", "update_file", "write_file"}:
+        safe_arguments = {
+            key: ("[REDACTED: file content]" if key.lower() in {"content", "file_content", "contents"} else redact(value))
+            for key, value in arguments.items()
+        }
+        return safe_arguments
     safe = redact(arguments)
     return safe if isinstance(safe, dict) else {"arguments": safe}
 
@@ -247,6 +254,8 @@ class AgentEngine:
                         "result": safe_result[:4000],
                     })
                     tool_content = result_text
+            except WebSocketDisconnect:
+                raise
             except Exception as exc:
                 error_text = f"{type(exc).__name__}: {exc}"
                 result_text = str(redact(error_text))
