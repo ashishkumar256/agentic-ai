@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import re
 from collections.abc import Awaitable, Callable
@@ -102,6 +103,7 @@ class AgentState(TypedDict, total=False):
     approval_handler: Callable[[str, dict[str, Any], int], Awaitable[bool]] | None
     progress_handler: Callable[[dict[str, Any]], Awaitable[None]] | None
     step_number: int
+    failed_action_keys: set[str]
 
 
 class AgentEngine:
@@ -197,6 +199,7 @@ class AgentEngine:
     async def _execute_tools(self, state: AgentState) -> dict[str, Any]:
         messages = list(state["messages"])
         executions = list(state.get("executions", []))
+        failed_action_keys = set(state.get("failed_action_keys", set()))
         sessions = state["sessions"]
         step_number = state.get("step_number", 0)
         approval_rejected = False
@@ -269,6 +272,15 @@ class AgentEngine:
                     if not isinstance(arguments, dict):
                         raise ValueError("MCP tool arguments must be a JSON object")
                     preview = approval_preview(tool_name, arguments)
+                    action_fingerprint = hashlib.sha256(
+                        (name + "\n" + json.dumps(arguments, sort_keys=True, separators=(",", ":"), default=str)).encode("utf-8")
+                    ).hexdigest()
+                    if action_fingerprint in failed_action_keys:
+                        result_text = (
+                            "Action not repeated: this exact tool and argument set already failed "
+                            "during this run. Gather new evidence or make a materially different "
+                            "correction before attempting another change."
+                        )
                     await self._emit(state, {
                         "type": "step_started",
                         "step": step_number,
@@ -278,7 +290,9 @@ class AgentEngine:
                     })
 
                 approved = True
-                if tool_name not in AUTO_APPROVE_TOOLS:
+                if result_text:
+                    approved = False
+                elif tool_name not in AUTO_APPROVE_TOOLS:
                     approval_handler = state.get("approval_handler")
                     if approval_handler is None:
                         approved = False
@@ -337,6 +351,8 @@ class AgentEngine:
             except WebSocketDisconnect:
                 raise
             except Exception as exc:
+                if "action_fingerprint" in locals():
+                    failed_action_keys.add(action_fingerprint)
                 error_text = f"{type(exc).__name__}: {exc}"
                 result_text = str(redact(error_text))
                 executions.append(ToolExecution(
@@ -377,6 +393,7 @@ class AgentEngine:
             "last_tool_calls": [],
             "step_number": step_number,
             "approval_rejected": approval_rejected,
+            "failed_action_keys": failed_action_keys,
         }
 
     async def _finalize(self, state: AgentState) -> dict[str, Any]:
@@ -416,6 +433,7 @@ class AgentEngine:
             "approval_handler": approval_handler,
             "progress_handler": progress_handler,
             "step_number": 0,
+            "failed_action_keys": set(),
         }
         try:
             result = await self.graph.ainvoke(initial_state)
