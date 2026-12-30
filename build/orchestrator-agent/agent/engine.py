@@ -264,6 +264,8 @@ class AgentEngine:
                 step_number += 1
                 preview: dict[str, Any] = {}
 
+            action_fingerprint = None
+            tool_execution_started = False
             try:
                 if not separator:
                     raise ValueError(f"Invalid MCP tool name: {name}")
@@ -331,6 +333,7 @@ class AgentEngine:
                         await self._emit(state, {
                             "type": "status", "message": f"Executing {tool_name}..."
                         })
+                        tool_execution_started = True
                         result = await self.mcp.call_tool(sessions, name, arguments)
                     safe_result = (
                         "[REDACTED: output from a Secret-related MCP tool]"
@@ -351,7 +354,7 @@ class AgentEngine:
             except WebSocketDisconnect:
                 raise
             except Exception as exc:
-                if "action_fingerprint" in locals():
+                if tool_execution_started and action_fingerprint:
                     failed_action_keys.add(action_fingerprint)
                 error_text = f"{type(exc).__name__}: {exc}"
                 result_text = str(redact(error_text))
