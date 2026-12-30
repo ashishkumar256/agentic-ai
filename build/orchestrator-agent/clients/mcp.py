@@ -1,3 +1,4 @@
+import json
 from contextlib import AsyncExitStack
 from typing import Any
 
@@ -72,15 +73,19 @@ class MCPGateway:
         if not separator or server not in self.servers:
             raise ValueError(f"Unknown MCP tool: {qualified_name}")
         result = await sessions[server].call_tool(tool_name, arguments)
-        blocks = []
-        for item in result.content:
-            if getattr(item, "text", None) is not None:
-                blocks.append(item.text)
-            else:
-                blocks.append(str(item))
         structured = getattr(result, "structuredContent", None)
         if structured is not None:
-            blocks.append(str(structured))
+            # Prefer the structured result instead of appending it to its text
+            # rendering, which can duplicate the same payload in the LLM context.
+            content = json.dumps(structured, ensure_ascii=False, default=str)
+        else:
+            blocks = []
+            for item in result.content:
+                if getattr(item, "text", None) is not None:
+                    blocks.append(item.text)
+                else:
+                    blocks.append(str(item))
+            content = "\n".join(blocks)
         if getattr(result, "isError", False):
-            raise RuntimeError("\n".join(blocks) or "MCP tool returned an error")
-        return "\n".join(blocks)[: settings.agent_max_tool_result_chars]
+            raise RuntimeError(content or "MCP tool returned an error")
+        return content[: settings.agent_max_tool_result_chars]
