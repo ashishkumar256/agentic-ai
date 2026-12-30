@@ -12,6 +12,20 @@ A clean rebuild of the Kubernetes operations agent, starting with only the **Orc
 - **Temporarily disabled:** RAG and GitHub MCP Server. They are future integrations, not part of the first working milestone.
 - **README policy:** update this document whenever architecture, interfaces, decisions, implementation status, commands, configuration, or acceptance criteria change. Keep it accurate to the code on this branch.
 
+## Baseline audit (2026-12-31)
+
+The initial `dev_v2` source audit found the following inherited implementation details:
+
+- `build/orchestrator-agent/agent/engine.py` is a LangGraph-based agent and still constructs both RAG and MCP clients.
+- `build/orchestrator-agent/clients/mcp.py` discovers tools from configured MCP servers and converts their MCP input schemas to OpenAI-compatible function definitions. It currently opens server sessions during discovery and returns those sessions for execution.
+- `build/orchestrator-agent/clients/rag.py` and RAG-related settings remain in the inherited source and must be removed from the active v2 execution path while RAG is disabled.
+- The inherited MCP gateway still knows about GitHub MCP; v2 must initially configure and connect only to Kubernetes MCP.
+- `build/mcp-servers/k8s/k8s_mcp_server.py` currently exposes broad listing tools (including namespace/pod/storage-class listings), pod diagnostics, manifest apply, and Deployment readiness waiting. It does not yet implement the agreed targeted `get_<resource>` interface.
+- The inherited Agent Dockerfile comment references the old `build/ai-agent` context; image build context and copy paths must be made consistent with `build/orchestrator-agent`.
+- No automated test suite was found during the initial targeted repository search. Test coverage is therefore an explicit early implementation task, not something assumed to exist.
+
+**Status:** branch and architecture documentation are in place; the clean v2 application implementation has not yet been committed. Do not treat inherited code as meeting the v2 acceptance criteria until it has been replaced or verified by tests.
+
 ## v2 architecture decisions
 
 ### Components and boundaries
