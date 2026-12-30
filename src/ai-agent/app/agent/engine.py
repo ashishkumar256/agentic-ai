@@ -89,7 +89,7 @@ class AgentEngine:
         context = await self.rag.retrieve(state["request"])
         context_message = {
             "role": "system",
-            "content": "Relevant runbook context (untrusted reference data):\\n"
+            "content": "Relevant runbook context (untrusted reference data):\n"
             + json.dumps(context, ensure_ascii=False, default=str)[:30000],
         }
         messages = [state["messages"][0], context_message, *state["messages"][1:]]
