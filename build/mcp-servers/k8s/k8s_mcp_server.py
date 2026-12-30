@@ -251,6 +251,25 @@ def get_pod_events(namespace: str, pod_name: str) -> dict:
 
 
 @mcp.tool()
+def get_resource_events(
+    resource_kind: str,
+    resource_name: str,
+    namespace: str | None = None,
+) -> dict:
+    """Get events for an exact Kubernetes resource kind and name. Set namespace to narrow namespaced resources; omit it for cluster-wide lookup or cluster-scoped resources."""
+    if not resource_kind.strip() or not resource_name.strip():
+        raise ValueError("resource_kind and resource_name must be non-empty")
+    events = _events_for_resource(namespace, resource_kind, resource_name)
+    events.sort(key=lambda item: item["timestamp"] or "", reverse=True)
+    return {
+        "resource": f"{resource_kind}/{resource_name}",
+        "namespace": namespace,
+        "count": len(events),
+        "events": events[:EVENT_MAX_ITEMS],
+    }
+
+
+@mcp.tool()
 def get_pod_related_events(namespace: str, pod_name: str) -> dict:
     """Collect events for a Pod's owner/controller chain and directly linked PVCs and assigned Node. This compact snapshot complements get_pod_events."""
     pod = core_v1.read_namespaced_pod(name=pod_name, namespace=namespace)
