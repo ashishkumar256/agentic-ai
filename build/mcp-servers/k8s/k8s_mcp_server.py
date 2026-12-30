@@ -124,12 +124,13 @@ def list_pods(namespace: str) -> list[dict]:
 
 
 LOG_FAILURE_PATTERN = re.compile(
-    r"(?i)(\berror\b|\bfatal\b|\bpanic\b|\bcritical\b|"
+    r"(\berror\b|\bfatal\b|\bpanic\b|\bcritical\b|"
     r"\bexception\b|stack[\s_-]*trace|traceback|\bwarning\b|\bwarn\b|"
     r"oomkilled|\bkilled\b|fail(?:ed|ure)?|refused|tim(?:e|ed)[\s_-]*out|"
     r"unhealthy|missing|not found|permission denied|crashloopbackoff|"
     r"imagepullbackoff|errimagepull|back-off|connection reset|"
-    r"http\s*/?\s*[45]\d{2}|status(?:\s*code)?\s*[:=]?\s*[45]\d{2}|\b[45]\d{2}\b"
+    r"http\s*/?\s*[45]\d{2}|status(?:\s*code)?\s*[:=]?\s*[45]\d{2}|\b[45]\d{2}\b)",
+    re.IGNORECASE,
 )
 LOG_MAX_MATCHES = 30
 LOG_MAX_LINE_CHARS = 500
