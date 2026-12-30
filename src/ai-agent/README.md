@@ -11,9 +11,7 @@ START
   |
 Retrieve RAG context
   |
-Discover Kubernetes and GitHub MCP tools
-  |
-Call Groq LLM
+Call Groq LLM with discovered MCP tools
   |
   +---- LLM requests tools ----> Execute MCP tools ----+
   |                                                    |
@@ -32,7 +30,7 @@ Finalize response
 - **MCP** exposes Kubernetes and GitHub operations and executes selected tools.
 - The workflow records tool execution evidence; the LLM must not claim success without tool confirmation.
 
-The graph is currently compiled in-process without a persistent checkpointer. Durable conversation/workflow recovery, human approval gates and dedicated infrastructure workflows are planned follow-up work.
+MCP connections and tool definitions are initialized for each request. The graph is currently compiled in-process without a persistent checkpointer. Durable conversation/workflow recovery, human approval gates and dedicated infrastructure workflows are planned follow-up work.
 
 ## Local development
 
@@ -67,7 +65,7 @@ Submit a request to `POST /v1/agent/run`:
 
 Implemented:
 - FastAPI request and health endpoints.
-- LangGraph workflow for RAG retrieval, MCP tool discovery, LLM reasoning, bounded tool execution and final response.
+- LangGraph workflow for RAG retrieval, LLM reasoning, bounded MCP tool execution and final response.
 - Groq chat-completions client with function/tool calling.
 - MCP Streamable HTTP client for Kubernetes and GitHub servers.
 - RAG retrieval through the existing `POST /ask` endpoint, requesting chunks without a second LLM answer.
