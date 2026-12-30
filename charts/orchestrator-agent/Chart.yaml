@@ -1,11 +1,6 @@
 apiVersion: v2
-name: ai-agent-platform
-description: Umbrella chart for the AI Agent API and its runtime
+name: orchestrator-agent
+description: Helm chart for the AI Agent API service
 type: application
 version: 0.1.0
 appVersion: "0.1.0"
-dependencies:
-  - name: agent-api
-    version: 0.1.0
-    repository: file://charts/agent-api
-    condition: agent-api.enabled
