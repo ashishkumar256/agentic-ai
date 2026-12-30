@@ -1,8 +1,8 @@
-{{- define "kubernetes-mcp-server.name" -}}
+{{- define "k8s-mcp-server.name" -}}
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
-{{- define "kubernetes-mcp-server.fullname" -}}
+{{- define "k8s-mcp-server.fullname" -}}
 {{- if .Values.fullnameOverride -}}
 {{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
@@ -15,17 +15,17 @@
 {{- end -}}
 {{- end -}}
 
-{{- define "kubernetes-mcp-server.labels" -}}
+{{- define "k8s-mcp-server.labels" -}}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
-app.kubernetes.io/name: {{ include "kubernetes-mcp-server.name" . }}
+app.kubernetes.io/name: {{ include "k8s-mcp-server.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end -}}
 
-{{- define "kubernetes-mcp-server.serviceAccountName" -}}
+{{- define "k8s-mcp-server.serviceAccountName" -}}
 {{- if .Values.serviceAccount.create -}}
-{{- default (include "kubernetes-mcp-server.fullname" .) .Values.serviceAccount.name -}}
+{{- default (include "k8s-mcp-server.fullname" .) .Values.serviceAccount.name -}}
 {{- else -}}
 {{- default "default" .Values.serviceAccount.name -}}
 {{- end -}}

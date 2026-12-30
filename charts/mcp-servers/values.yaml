@@ -1,4 +1,4 @@
-kubernetes-mcp-server:
+k8s-mcp-server:
   enabled: true
   service:
     type: NodePort
