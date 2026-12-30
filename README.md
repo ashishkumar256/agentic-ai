@@ -12,6 +12,29 @@ A clean rebuild of the Kubernetes operations agent, starting with only the **Orc
 - **Temporarily disabled:** RAG and GitHub MCP Server. They are future integrations, not part of the first working milestone.
 - **README policy:** update this document whenever architecture, interfaces, decisions, implementation status, commands, configuration, or acceptance criteria change. Keep it accurate to the code on this branch.
 
+## v2 clean rebuild status (2026-12-31)
+
+The source directories `build/orchestrator-agent` and `build/mcp-servers/k8s` have been rebuilt from clean source on `dev_v2`. The previous source files in those two directories were replaced; the separate `build/rag` source and GitHub MCP server source were not deleted.
+
+### Current runtime scope
+
+- Orchestrator Agent + Kubernetes MCP Server only.
+- RAG is **temporarily disabled**, not removed. Its source remains in the repository; no RAG client, configuration, retrieval call, or prompt dependency is active in the new orchestrator.
+- GitHub MCP is **temporarily disabled**, not removed. The existing GitHub MCP source and chart remain untouched and are not configured as an active server in the new orchestrator.
+- The first implementation exposes HTTP and WebSocket APIs and discovers tools from the configured Kubernetes MCP server at request start.
+
+### Initial Kubernetes MCP tool surface
+
+Targeted reads include `get_ns`, `get_pod`, `get_deploy`, `get_sts`, `get_ds`, `get_svc`, `get_pvc`, `get_pv`, `get_node`, `get_storage_class`, `get_rs`, `get_job`, `get_cronjob`, and `get_cm`. Discovery is through bounded `list_pod` and `list_storage_class`. Workload ownership and diagnostics are handled by `get_workload_pods`, `get_pod_logs`, and `get_resource_events`. `apply_manifest` is state-changing and requires approval through WebSocket.
+
+### Important implementation caveats
+
+- This is the first clean source baseline, not yet an accepted deployment. Automated tests, Python compilation, container builds, Helm rendering, and live-cluster tests have **not** been run in this environment.
+- The initial approval policy treats `get_*` and `list_*` as read-only and requires approval for other tools. This is specific to the initial Kubernetes MCP contract; a future multi-server implementation should use explicit MCP annotations / a policy registry rather than infer side effects from names.
+- Tool catalog discovery currently happens per request rather than using a persistent cache. This avoids stale schemas during the initial contract work; caching can follow once correctness is tested.
+- The workload-pod resolver handles direct ownership for StatefulSet, DaemonSet and Job, and Deployment → ReplicaSet → Pod ownership. It scopes Kubernetes API reads to the requested namespace and returns only matching pods.
+- The current planner behaviour is prompt-guided through tool calls: it batches parallel read-only calls emitted in one model response, then uses returned evidence for subsequent planning. A separate typed task-plan artifact and full dependency graph remain future work before claiming the planner acceptance criteria are complete.
+
 ## Baseline audit (2026-12-31)
 
 The initial `dev_v2` source audit found the following inherited implementation details:

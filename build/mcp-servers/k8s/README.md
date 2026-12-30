@@ -10,7 +10,7 @@ A focused MCP server for Kubernetes operations. Tool schemas are the public cont
 - Uses in-cluster service account when available; otherwise local kubeconfig.
 
 ## Initial tools
-- Targeted reads: `get_ns`, `get_pod`, `get_deploy`, `get_sts`, `get_ds`, `get_svc`, `get_pvc`, `get_node`
+- Targeted reads: `get_ns`, `get_pod`, `get_deploy`, `get_sts`, `get_ds`, `get_svc`, `get_pvc`, `get_pv`, `get_node`, `get_storage_class`, `get_rs`, `get_job`, `get_cronjob`, `get_cm`
 - Discovery: `list_storage_class`, `list_pod` (namespace required and bounded)
 - Ownership-aware: `get_workload_pods`
 - Diagnostics: `get_pod_logs`, `get_resource_events`

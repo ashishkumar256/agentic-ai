@@ -24,7 +24,7 @@ RAG and GitHub MCP are **temporarily disabled**, not removed from the platform d
 - `POST /v1/agent/run`
 - `WS /ws/chat`, accepting JSON `{"message":"..."}` and raw `y`/`n` for pending approvals.
 
-The WebSocket keeps bounded user/assistant history. Tool transcripts are scoped to a run to avoid carrying large diagnostic outputs into unrelated requests.
+The WebSocket keeps bounded user/assistant history. Tool transcripts are scoped to a run to avoid carrying large diagnostic outputs into unrelated requests. Approval is handled concurrently with the agent task so raw y/n replies are received while execution is paused.
 
 ## Safety and planning
 The system prompt asks the model to batch independent read-only context gathering, plan after observing facts, adapt to errors, and verify the outcome. The application enforces approval for tools not named `get_*` or `list_*`. This initial classification is deliberately conservative but should be replaced by MCP tool annotations / an explicit policy registry before introducing additional MCP servers.

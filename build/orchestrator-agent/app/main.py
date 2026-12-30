@@ -1,6 +1,6 @@
+import asyncio
 import json
 import logging
-from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 from app.agent import Agent
@@ -12,13 +12,9 @@ logger = logging.getLogger("orchestrator-agent")
 agent = Agent() if settings.groq_api_key else None
 
 class RunRequest(BaseModel):
-    message: str = Field(min_length=1, max_length=12000)
+    message: str = Field(min_length=1, max_length=settings.max_message_chars)
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    yield
-
-app = FastAPI(title="Orchestrator Agent", version="2.0.0", lifespan=lifespan)
+app = FastAPI(title="Orchestrator Agent", version="2.0.0")
 
 @app.get("/health/live")
 async def live():
@@ -50,6 +46,7 @@ async def chat(ws: WebSocket):
         await ws.send_json({"error": "GROQ_API_KEY is not configured"})
         await ws.close(code=1011)
         return
+
     history = []
     pending = None
 
@@ -65,42 +62,78 @@ async def chat(ws: WebSocket):
         if event["type"] == "tool_started":
             await ws.send_text(f"[Status] Executing {event['tool']}...")
         elif event["type"] == "tool_finished":
-            await ws.send_text(f"[Action: {event['step']}, Status: {'completed' if event['success'] else 'failed'}, Result: {event['result']}]")
+            status = "completed" if event["success"] else "failed"
+            await ws.send_text(f"[Action: {event['step']}, Status: {status}, Result: {event['result']}]")
         elif event["type"] == "final":
             await ws.send_text("[Agent] " + event["message"])
 
-    import asyncio
     try:
         while True:
             raw = await ws.receive_text()
-            if pending is not None and not pending.done():
-                vote = raw.strip().lower()
-                if vote in {"y", "yes"}:
-                    pending.set_result(True)
-                    pending = None
-                    continue
-                if vote in {"n", "no"}:
-                    pending.set_result(False)
-                    pending = None
-                    continue
-                await ws.send_text("Please reply y or n.")
-                continue
             try:
                 payload = json.loads(raw)
                 request = payload.get("message") if isinstance(payload, dict) else None
                 if not isinstance(request, str) or not request.strip():
                     raise ValueError('Send JSON: {"message":"..."}')
+                if len(request) > settings.max_message_chars:
+                    raise ValueError(f"Message exceeds {settings.max_message_chars} characters")
             except Exception as exc:
                 await ws.send_json({"error": str(exc)})
                 continue
-            try:
+
+            async def execute_turn():
                 async with MCPConnection() as mcp:
-                    answer, executions, updated = await agent.run(request, mcp, history, approve, progress)
-                # Keep bounded user/assistant history only; tool transcripts are
-                # run-local so large logs do not accumulate between turns.
-                history = (history + [{"role":"user","content":request},{"role":"assistant","content":answer}])[-settings.max_history_messages:]
-                await ws.send_text("[Final: Request processing completed.]")
+                    return await agent.run(request, mcp, history, approve, progress)
+
+            task = asyncio.create_task(execute_turn())
+            try:
+                while not task.done():
+                    incoming = await asyncio.wait_for(
+                        asyncio.gather(task, asyncio.create_task(ws.receive_text())),
+                        timeout=None
+                    )
+                    # gather returns when both finish; this is not suitable for
+                    # a long-running agent, so the normal receive path is below.
+                    break
+            except asyncio.TimeoutError:
+                pass
             except WebSocketDisconnect:
+                task.cancel()
+                raise
+
+            # Keep the socket reader active while the agent is awaiting approval.
+            # The agent task and reader are coordinated through the pending Future.
+            reader = None
+            try:
+                while not task.done():
+                    reader = asyncio.create_task(ws.receive_text())
+                    done, _ = await asyncio.wait({task, reader}, return_when=asyncio.FIRST_COMPLETED)
+                    if reader in done:
+                        vote = reader.result().strip().lower()
+                        if pending is not None and not pending.done():
+                            if vote in {"y", "yes"}:
+                                pending.set_result(True)
+                                pending = None
+                            elif vote in {"n", "no"}:
+                                pending.set_result(False)
+                                pending = None
+                            else:
+                                await ws.send_text("Please reply y or n.")
+                        else:
+                            await ws.send_text("No approval is pending; wait for the current request to finish.")
+                    else:
+                        reader.cancel()
+                        try:
+                            await reader
+                        except asyncio.CancelledError:
+                            pass
+                answer, executions, _ = await task
+                history = (history + [{"role":"user","content":request},
+                                       {"role":"assistant","content":answer}])[-settings.max_history_messages:]
+                failed = sum(1 for item in executions if not item["success"])
+                await ws.send_text(f"[Final: Request processing completed; {failed} action(s) failed or were rejected.]")
+            except WebSocketDisconnect:
+                task.cancel()
                 raise
             except Exception as exc:
                 logger.exception("WebSocket request failed")

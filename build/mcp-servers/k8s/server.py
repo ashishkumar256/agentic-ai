@@ -130,7 +130,7 @@ def get_node(name: str) -> dict:
 def list_storage_class() -> list[dict]:
     """List StorageClasses only when no specific StorageClass identity is known or available."""
     result=storage.list_storage_class()
-    return [{"name":x.metadata.name,"provisioner":x.provisioner,"default":any(a.key=="storageclass.kubernetes.io/is-default-class" and a.value=="true" for a in (x.metadata.annotations or {}).items()),
+    return [{"name":x.metadata.name,"provisioner":x.provisioner,"default":(x.metadata.annotations or {}).get("storageclass.kubernetes.io/is-default-class") == "true",
              "reclaim_policy":x.reclaim_policy,"volume_binding_mode":x.volume_binding_mode} for x in result.items]
 
 @mcp.tool()

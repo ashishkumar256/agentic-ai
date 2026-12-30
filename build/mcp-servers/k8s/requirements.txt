@@ -1,2 +1,3 @@
 mcp==1.9.4
 kubernetes==32.0.1
+PyYAML==6.0.2\n
