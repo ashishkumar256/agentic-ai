@@ -1,0 +1,15 @@
+apiVersion: v2
+name: mcp-servers
+description: Umbrella chart for the locally maintained Kubernetes and GitHub MCP servers
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+dependencies:
+  - name: kubernetes-mcp-server
+    version: 0.1.0
+    repository: file://charts/kubernetes-mcp-server
+    condition: kubernetes-mcp-server.enabled
+  - name: github-mcp-server
+    version: 0.2.0
+    repository: file://charts/github-mcp-server
+    condition: github-mcp-server.enabled
