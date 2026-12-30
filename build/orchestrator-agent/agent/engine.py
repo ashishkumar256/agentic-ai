@@ -27,7 +27,8 @@ Operating principles:
 - Never reveal Secret values, tokens, passwords, private keys, or credentials.
 - If the request is ambiguous in a way that could cause destructive or broad changes, ask for clarification rather than guessing.
 - Keep tool calls bounded and stop when the task is complete or cannot safely progress.
-- A tool rejected by the user must not be retried or bypassed.
+- The WebSocket application requests explicit approval immediately before each MCP tool execution; do not ask for a second general approval in the chat response.
+- If a tool is rejected, do not retry it or bypass the approval decision. Explain the outcome and continue only where safe.
 """
 
 SENSITIVE_KEY_PARTS = ("secret", "token", "password", "credential", "private_key", "kubeconfig")
