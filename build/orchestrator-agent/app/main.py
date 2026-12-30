@@ -24,7 +24,12 @@ async def live():
 async def ready():
     if not settings.groq_api_key:
         raise HTTPException(503, "GROQ_API_KEY is not configured")
-    return {"status": "ready", "mcp": "configured"}
+    try:
+        async with MCPConnection() as mcp:
+            return {"status":"ready","mcp":"connected","discovered_tools":len(mcp.tools)}
+    except Exception as exc:
+        logger.warning("Kubernetes MCP readiness check failed: %s", type(exc).__name__)
+        raise HTTPException(503, "Kubernetes MCP is unavailable or its tool schemas are invalid") from exc
 
 @app.post("/v1/agent/run")
 async def run(request: RunRequest):
