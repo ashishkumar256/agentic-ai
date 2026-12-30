@@ -3,7 +3,7 @@ import logging
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 
-from app.agent.engine import AgentEngine, SYSTEM_PROMPT, approval_preview
+from app.agent.engine import AUTO_APPROVE_TOOLS, SYSTEM_PROMPT, AgentEngine
 from app.config import settings
 from app.models import AgentRunRequest, AgentRunResponse
 
@@ -49,12 +49,10 @@ async def websocket_chat(websocket: WebSocket):
         await websocket.close(code=1011)
         return
 
-    # Each WebSocket connection owns an independent conversation.
     conversation: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT}]
 
     async def request_approval(qualified_tool: str, safe_arguments: dict, step: int) -> bool:
-        _, _, tool_name = qualified_tool.partition("__")
-        await websocket.send_text(f"[Action: {step}] Review the requested {tool_name} operation.")
+        await websocket.send_text(f"[Action: {step}] Review the requested {qualified_tool} operation.")
         await websocket.send_text(
             "[Tool: " + qualified_tool + ", Arguments: "
             + json.dumps(safe_arguments, ensure_ascii=False, default=str) + "]"
@@ -72,6 +70,9 @@ async def websocket_chat(websocket: WebSocket):
     async def send_progress(event: dict) -> None:
         event_type = event.get("type")
         if event_type == "step_started":
+            if event.get("tool") not in AUTO_APPROVE_TOOLS:
+                # The approval callback prints the action and tool preview.
+                return
             await websocket.send_text(
                 f"[Action: {event.get('step')}] "
                 f"[Tool: {event.get('server')}__{event.get('tool')}, Arguments: "
@@ -96,9 +97,7 @@ async def websocket_chat(websocket: WebSocket):
             try:
                 payload = json.loads(raw_payload)
             except json.JSONDecodeError:
-                await websocket.send_json({
-                    "error": 'Invalid JSON. Send {"message":"your request"}.'
-                })
+                await websocket.send_json({"error": 'Invalid JSON. Send {"message":"your request"}.'})
                 continue
             if not isinstance(payload, dict):
                 await websocket.send_json({"error": 'Send a JSON object containing a "message" field.'})
@@ -113,7 +112,7 @@ async def websocket_chat(websocket: WebSocket):
                 continue
 
             try:
-                answer, executions = await engine.run(
+                await engine.run(
                     user_message,
                     messages=conversation,
                     approval_handler=request_approval,
