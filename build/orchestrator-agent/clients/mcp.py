@@ -8,12 +8,31 @@ from app.config import settings
 
 
 class MCPGateway:
-    """Connect to the trusted Streamable HTTP MCP servers configured for this agent."""
+    """Connect only to the trusted Streamable HTTP MCP servers enabled for this agent."""
 
     def __init__(self) -> None:
-        self.servers = {
+        configured_servers = {
             "kubernetes": settings.kubernetes_mcp_url,
             "github": settings.github_mcp_url,
+        }
+        active_servers = settings.active_mcp_servers
+
+        unknown_servers = sorted(set(active_servers) - set(configured_servers))
+        if unknown_servers:
+            raise ValueError(
+                "Unknown active MCP server(s): "
+                + ", ".join(unknown_servers)
+                + ". Supported servers: "
+                + ", ".join(sorted(configured_servers))
+            )
+        if not active_servers:
+            raise ValueError("At least one MCP server must be listed in ACTIVE_MCP_SERVERS.")
+        if len(active_servers) != len(set(active_servers)):
+            raise ValueError("ACTIVE_MCP_SERVERS must not contain duplicate names.")
+
+        self.servers = {
+            name: configured_servers[name]
+            for name in active_servers
         }
 
     async def _open_session(self, stack: AsyncExitStack, url: str) -> ClientSession:
