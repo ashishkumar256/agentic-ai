@@ -225,26 +225,24 @@ class AgentEngine:
                     break
                 parsed_calls.append((call, tool_name, parsed))
             if can_parallelize:
-                async def invoke_read_tool(call, tool_name, arguments, step):
-                    server_name = call["name"].partition("__")[0]
+                invocations = []
+                for call, tool_name, arguments in parsed_calls:
+                    step_number += 1
                     preview_args = approval_preview(tool_name, arguments)
+                    parallel_arguments[call["id"]] = arguments
+                    parallel_previews[call["id"]] = preview_args
+                    parallel_steps[call["id"]] = step_number
                     await self._emit(state, {
-                        "type": "step_started", "step": step,
-                        "server": server_name, "tool": tool_name,
-                        "arguments": preview_args,
+                        "type": "step_started", "step": step_number,
+                        "server": call["name"].partition("__")[0],
+                        "tool": tool_name, "arguments": preview_args,
                     })
                     await self._emit(state, {
                         "type": "status", "message": f"Executing {tool_name}..."
                     })
-                    return await self.mcp.call_tool(sessions, call["name"], arguments)
-
-                invocations = []
-                for call, tool_name, arguments in parsed_calls:
-                    step_number += 1
-                    parallel_arguments[call["id"]] = arguments
-                    parallel_previews[call["id"]] = approval_preview(tool_name, arguments)
-                    parallel_steps[call["id"]] = step_number
-                    invocations.append(invoke_read_tool(call, tool_name, arguments, step_number))
+                    invocations.append(
+                        self.mcp.call_tool(sessions, call["name"], arguments)
+                    )
                 results = await asyncio.gather(*invocations, return_exceptions=True)
                 parallel_results = {
                     call["id"]: result
