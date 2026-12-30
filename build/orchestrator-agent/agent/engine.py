@@ -329,7 +329,7 @@ class AgentEngine:
                         server=server, tool=tool_name, arguments=preview,
                         success=True, result=safe_result,
                     ))
-                    result_text = str(result)
+                    result_text = safe_result
                     await self._emit(state, {
                         "type": "step_completed", "step": step_number,
                         "server": server, "tool": tool_name,
