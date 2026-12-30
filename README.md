@@ -43,7 +43,27 @@ The API accepts requests at `POST /v1/agent/run`. It retrieves runbook chunks fr
 {"request":"Inspect the cluster and report available StorageClasses."}
 ```
 
-The current implementation is an initial vertical slice. Dedicated deployment/troubleshooting workflows, manifest validation, approval gates, GitHub publishing, and end-to-end tests are still future work.
+The agent uses a LangGraph workflow to alternate between model reasoning and MCP tool execution. It does not impose a fixed maximum number of reasoning/tool iterations: when the model requests another tool, the workflow executes the approved action and returns the result to the model so it can decide what to do next. The workflow finishes when the model responds without requesting another tool, or when execution cannot continue.
+
+The stateless `POST /v1/agent/run` endpoint cannot collect interactive approval, so tools that require approval are not executed through that endpoint. Use the stateful WebSocket endpoint for interactive operations and approvals.
+
+### Interactive WebSocket session
+
+Connect to the Agent API (NodePort `30900` in the local cluster):
+
+```bash
+websocat ws://localhost:30900/ws/chat
+```
+
+Send a JSON message:
+
+```json
+{"message":"List the Kubernetes namespaces."}
+```
+
+When an MCP action requires approval, the server sends an action/tool preview and waits on the same WebSocket connection. Reply with raw `y` to approve or `n` to reject; do not wrap the approval response in JSON. The agent receives the tool result and continues its reasoning in that same session. Read-only diagnostic tools in the configured auto-approval allowlist do not prompt for approval.
+
+There is intentionally no fixed iteration ceiling. The model is expected to continue until it has no further tool action to request or cannot make progress. This is not a guarantee against a model repeatedly requesting ineffective actions; monitor long-running sessions and disconnect them if necessary. A final response is not proof that an infrastructure change is healthy: verify the relevant Kubernetes resource and application readiness before treating an operational task as complete.
 
 ## Local NodePort allocation
 
