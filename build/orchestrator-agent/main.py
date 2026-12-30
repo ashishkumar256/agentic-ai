@@ -1,10 +1,16 @@
-from fastapi import FastAPI, HTTPException
+import json
+import logging
 
-from app.agent.engine import AgentEngine
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+
+from app.agent.engine import AgentEngine, SYSTEM_PROMPT, approval_preview
 from app.config import settings
 from app.models import AgentRunRequest, AgentRunResponse
 
-app = FastAPI(title="Agentic AI API", version="0.1.0")
+logging.basicConfig(level="INFO")
+logger = logging.getLogger("orchestrator-agent")
+
+app = FastAPI(title="Agentic AI API", version="0.2.0")
 engine = AgentEngine()
 
 
@@ -23,8 +29,103 @@ async def health_ready():
 @app.post("/v1/agent/run", response_model=AgentRunResponse)
 async def run_agent(request: AgentRunRequest):
     try:
+        # Mutating tools are denied on this stateless endpoint because it cannot
+        # collect an interactive approval. Use /ws/chat for tool execution.
         answer, executions = await engine.run(request.request)
         status = "completed" if not answer.startswith("Stopped because") else "incomplete"
         return AgentRunResponse(status=status, answer=answer, tool_executions=executions)
     except Exception as exc:
+        logger.exception("Agent HTTP request failed")
         raise HTTPException(status_code=502, detail=f"Agent execution failed: {type(exc).__name__}: {exc}") from exc
+
+
+@app.websocket("/ws/chat")
+async def websocket_chat(websocket: WebSocket):
+    """Interactive, stateful terminal chat; conversation history lasts for this socket."""
+    await websocket.accept()
+
+    if not settings.groq_api_key:
+        await websocket.send_json({"error": "GROQ_API_KEY is not configured"})
+        await websocket.close(code=1011)
+        return
+
+    # Each WebSocket connection owns an independent conversation.
+    conversation: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT}]
+
+    async def request_approval(qualified_tool: str, safe_arguments: dict, step: int) -> bool:
+        _, _, tool_name = qualified_tool.partition("__")
+        await websocket.send_text(f"[Action: {step}] Review the requested {tool_name} operation.")
+        await websocket.send_text(
+            "[Tool: " + qualified_tool + ", Arguments: "
+            + json.dumps(safe_arguments, ensure_ascii=False, default=str) + "]"
+        )
+        await websocket.send_text("Approve this action? [y/n]:")
+
+        while True:
+            response = (await websocket.receive_text()).strip().lower()
+            if response in {"y", "yes"}:
+                return True
+            if response in {"n", "no"}:
+                return False
+            await websocket.send_text("Please reply with y or n.")
+
+    async def send_progress(event: dict) -> None:
+        event_type = event.get("type")
+        if event_type == "step_started":
+            await websocket.send_text(
+                f"[Action: {event.get('step')}] "
+                f"[Tool: {event.get('server')}__{event.get('tool')}, Arguments: "
+                + json.dumps(event.get("arguments", {}), ensure_ascii=False, default=str) + "]"
+            )
+        elif event_type in {"step_completed", "step_failed"}:
+            status = "completed" if event_type == "step_completed" else "failed"
+            await websocket.send_text(
+                f"[Action: {event.get('step')}, Status: {status}, Result: "
+                + json.dumps(event.get("result", ""), ensure_ascii=False, default=str) + "]"
+            )
+        elif event_type == "final_response":
+            await websocket.send_text("[Agent] " + str(event.get("response", "")))
+        elif event_type == "status":
+            await websocket.send_text("[Status] " + str(event.get("message", "")))
+
+    try:
+        while True:
+            raw_payload = await websocket.receive_text()
+            if not raw_payload.strip():
+                continue
+            try:
+                payload = json.loads(raw_payload)
+            except json.JSONDecodeError:
+                await websocket.send_json({
+                    "error": 'Invalid JSON. Send {"message":"your request"}.'
+                })
+                continue
+            if not isinstance(payload, dict):
+                await websocket.send_json({"error": 'Send a JSON object containing a "message" field.'})
+                continue
+
+            user_message = payload.get("message")
+            if not isinstance(user_message, str) or not user_message.strip():
+                await websocket.send_json({"error": 'The "message" field must be a non-empty string.'})
+                continue
+            if len(user_message) > 12000:
+                await websocket.send_json({"error": "Message is too long; maximum is 12000 characters."})
+                continue
+
+            try:
+                answer, executions = await engine.run(
+                    user_message,
+                    messages=conversation,
+                    approval_handler=request_approval,
+                    progress_handler=send_progress,
+                )
+                await websocket.send_text("[Final: All Request(s) have been executed.]")
+            except WebSocketDisconnect:
+                raise
+            except Exception as exc:
+                logger.exception("WebSocket agent turn failed")
+                await websocket.send_json({
+                    "error": f"Agent execution failed: {type(exc).__name__}: {exc}"
+                })
+    except WebSocketDisconnect:
+        logger.info("WebSocket client disconnected")
