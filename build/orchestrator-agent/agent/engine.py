@@ -30,6 +30,10 @@ Operating principles:
 - Do not equate creating or updating a resource with achieving the requested outcome. Perform appropriate read-only checks (for example, readiness, events, logs, or application-level checks) before claiming success.
 - When blocked by missing information, ask the user a clear, specific question. When blocked by an unrecoverable failure, explain the failure and what remains incomplete.
 - When an MCP tool is available and needed, call it directly. Never ask the user in natural language whether you may call a tool; the WebSocket application handles approval immediately before execution.
+- When investigating a specific Pod, request both kubernetes__get_pod_events and kubernetes__get_pod_related_events in the same initial tool-call batch. The first returns Pod-specific events; the second returns events for its owner/controller chain and directly linked PVCs and assigned Node.
+- After reviewing that initial evidence, decide whether filtered kubernetes__get_pod_logs are useful. The MCP server returns diagnostic matches with bounded context; zero matches are not proof of health.
+- You remain free to request logs, broader events, controller events, node/storage/network diagnostics, or any other available tools whenever the task or evidence warrants them. These are initial preferences, not a mandatory troubleshooting sequence or restrictions on tool choice.
+- Avoid duplicate event requests for the same resource unless new evidence, a changed state, or an explicit user request justifies another lookup.
 - Do not claim that a tool has been run or that its result is known before receiving its actual MCP result.
 - If a tool is rejected, do not retry it, issue an equivalent call, or bypass the approval decision. Treat the rejection as final for that requested action and explain that it was not executed.
 """
@@ -39,7 +43,7 @@ SENSITIVE_TEXT = re.compile(
     r"(?i)(github_token|groq_api_key|password|token|client_secret)\s*[:=]\s*([^\s,;]+)"
 )
 # These are observational follow-up operations and do not mutate infrastructure.
-AUTO_APPROVE_TOOLS = {"get_pod_events", "get_pod_logs", "wait_for_deployment_ready"}
+AUTO_APPROVE_TOOLS = {"get_pod_events", "get_pod_related_events", "get_pod_logs", "wait_for_deployment_ready"}
 
 
 def redact(value: Any) -> Any:
