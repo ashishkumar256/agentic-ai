@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     rag_timeout_seconds: float = 30.0
     kubernetes_mcp_url: str = "http://k8s-mcp-server:8001/mcp"
     github_mcp_url: str = "http://github-mcp-server:8082/mcp"
+    active_mcp_servers: list[str] = ["kubernetes"]
     mcp_timeout_seconds: float = 60.0
     agent_max_tool_iterations: int = 8
     agent_max_tool_result_chars: int = 20000
