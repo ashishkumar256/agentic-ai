@@ -17,7 +17,8 @@ class Settings(BaseSettings):
     github_mcp_url: str = "http://github-mcp-server:8082/mcp"
     active_mcp_servers: list[str] = ["kubernetes"]
     mcp_timeout_seconds: float = 60.0
-    agent_max_tool_result_chars: int = 20000
+    agent_max_tool_result_chars: int = 6000
+    agent_max_context_chars: int = 12000
 
 
 settings = Settings()
