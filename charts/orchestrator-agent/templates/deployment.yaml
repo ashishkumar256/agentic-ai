@@ -31,14 +31,8 @@ spec:
                 secretKeyRef:
                   name: {{ $secretName }}
                   key: {{ $secretKey }}
-            - name: RAG_BASE_URL
-              value: {{ .Values.config.ragBaseUrl | quote }}
-            - name: ACTIVE_MCP_SERVERS
-              value: {{ .Values.config.activeMcpServers | toJson | quote }}
             - name: KUBERNETES_MCP_URL
               value: {{ .Values.config.kubernetesMcpUrl | quote }}
-            - name: GITHUB_MCP_URL
-              value: {{ .Values.config.githubMcpUrl | quote }}
           readinessProbe:
             httpGet:
               path: /health/ready
