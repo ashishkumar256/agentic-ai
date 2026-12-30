@@ -26,7 +26,9 @@ Operating principles:
 - The Kubernetes MCP connection is highly privileged in this development POC. Only act within the user's explicit request.
 - Never reveal Secret values, tokens, passwords, private keys, or credentials.
 - If the request is ambiguous in a way that could cause destructive or broad changes, ask for clarification rather than guessing.
-- Continue the reasoning and tool workflow without a fixed iteration limit. Stop only when the task is complete, no useful next action is available, a blocker prevents further progress, or the user rejects an action.
+- Continue the reasoning and tool workflow without a fixed iteration limit. Stop only when: (1) the requested outcome has been achieved and the relevant state has been verified; (2) no useful next action is available; (3) a tool or external dependency fails and no safe recovery action remains; (4) the user rejects an approval request; or (5) required information or a decision is missing from the user.
+- Do not equate creating or updating a resource with achieving the requested outcome. Perform appropriate read-only checks (for example, readiness, events, logs, or application-level checks) before claiming success.
+- When blocked by missing information, ask the user a clear, specific question. When blocked by an unrecoverable failure, explain the failure and what remains incomplete.
 - When an MCP tool is available and needed, call it directly. Never ask the user in natural language whether you may call a tool; the WebSocket application handles approval immediately before execution.
 - Do not claim that a tool has been run or that its result is known before receiving its actual MCP result.
 - If a tool is rejected, do not retry it, issue an equivalent call, or bypass the approval decision. Treat the rejection as final for that requested action and explain that it was not executed.
@@ -121,7 +123,11 @@ class AgentEngine:
             self._route_after_llm,
             {"execute_tools": "execute_tools", "finalize": "finalize"},
         )
-        workflow.add_edge("execute_tools", "call_llm")
+        workflow.add_conditional_edges(
+            "execute_tools",
+            self._route_after_tools,
+            {"call_llm": "call_llm", "finalize": "finalize"},
+        )
         workflow.add_edge("finalize", END)
         return workflow.compile()
 
@@ -177,13 +183,22 @@ class AgentEngine:
             return "execute_tools"
         return "finalize"
 
+    def _route_after_tools(self, state: AgentState) -> str:
+        # A user's explicit rejection is a workflow-level stop, not just
+        # another tool result for the model to potentially work around.
+        if state.get("approval_rejected"):
+            return "finalize"
+        return "call_llm"
+
     async def _execute_tools(self, state: AgentState) -> dict[str, Any]:
         messages = list(state["messages"])
         executions = list(state.get("executions", []))
         sessions = state["sessions"]
         step_number = state.get("step_number", 0)
+        approval_rejected = False
+        tool_calls = state.get("last_tool_calls", [])
 
-        for call in state.get("last_tool_calls", []):
+        for call_index, call in enumerate(tool_calls):
             name = call["name"]
             server, separator, tool_name = name.partition("__")
             arguments: dict[str, Any] = {}
@@ -216,8 +231,9 @@ class AgentEngine:
                     else:
                         approved = await approval_handler(name, preview, step_number)
 
-                if not approved:
+                if not approved and not result_text:
                     result_text = "User rejected this action. The operation was not executed."
+                    approval_rejected = True
                     executions.append(ToolExecution(
                         server=server, tool=tool_name, arguments=preview,
                         success=False, result=result_text,
@@ -283,17 +299,31 @@ class AgentEngine:
                 "content": tool_content[: settings.agent_max_tool_result_chars],
             })
 
+            if approval_rejected:
+                # Complete the assistant tool-call batch in the conversation
+                # without executing any remaining calls after the rejection.
+                for skipped_call in tool_calls[call_index + 1:]:
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": skipped_call["id"],
+                        "content": "Not executed: the user rejected a preceding action and the workflow stopped.",
+                    })
+                break
+
         return {
             "messages": messages,
             "executions": executions,
             "iterations": state.get("iterations", 0) + 1,
             "last_tool_calls": [],
             "step_number": step_number,
+            "approval_rejected": approval_rejected,
         }
 
     async def _finalize(self, state: AgentState) -> dict[str, Any]:
         answer = state.get("final_answer", "")
-        if not answer:
+        if state.get("approval_rejected"):
+            answer = "Stopped because you rejected an action. That action and any remaining actions in the same tool batch were not executed."
+        elif not answer:
             answer = "The model returned an empty response."
         await self._emit(state, {"type": "final_response", "response": answer})
         return {"final_answer": answer}
