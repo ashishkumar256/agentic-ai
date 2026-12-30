@@ -1,5 +1,5 @@
 import logging
-from typing import Any
+from typing import Any, Literal
 from kubernetes import client, config
 from kubernetes.client.exceptions import ApiException
 from kubernetes.config.config_exception import ConfigException
@@ -210,7 +210,7 @@ def list_storage_class() -> list[dict]:
              "reclaim_policy":x.reclaim_policy,"volume_binding_mode":x.volume_binding_mode} for x in result.items]
 
 @mcp.tool()
-def get_workload_pods(kind: str, name: str, namespace: str) -> dict:
+def get_workload_pods(kind: Literal["Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob"], name: str, namespace: str) -> dict:
     """Find Pods controlled by one named Deployment, StatefulSet, DaemonSet, Job, or CronJob. Follows owner-reference UIDs and returns only matching Pods."""
     from kubernetes.client import BatchV1Api
     batch=BatchV1Api(api_client)
@@ -250,7 +250,7 @@ def get_workload_pods(kind: str, name: str, namespace: str) -> dict:
     return {"workload":{"kind":kind,"name":name,"namespace":namespace},"pod_count":len(matches),"pods":matches}
 
 @mcp.tool()
-def get_workload_diagnostics(kind: str, name: str, namespace: str, tail_lines: int = 60) -> dict:
+def get_workload_diagnostics(kind: Literal["Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob"], name: str, namespace: str, tail_lines: int = 60) -> dict:
     """Inspect one named workload and gather only its owned Pods, Pod status, related Events, referenced PVC status, and bounded logs for unhealthy Pods. Supports Deployment, StatefulSet, DaemonSet, Job and CronJob."""
     from kubernetes.client import BatchV1Api
     batch=BatchV1Api(api_client)
