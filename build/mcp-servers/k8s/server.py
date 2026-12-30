@@ -30,7 +30,10 @@ mcp = FastMCP(
     port=8000,
     stateless_http=True,
     json_response=True,
-    transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+    transport_security=TransportSecuritySettings(allowed_hosts=[
+        "k8s-mcp-server", "k8s-mcp-server:8000", "k8s-mcp-server:8001",
+        "localhost", "localhost:8000", "127.0.0.1", "127.0.0.1:8000",
+    ]),
 )
 
 def _out(data: Any) -> dict:
@@ -57,14 +60,26 @@ def get_ns(name: str) -> dict:
 
 @mcp.tool()
 def get_pod(name: str, namespace: str) -> dict:
-    """Get status of one named Pod in a namespace, including phase, readiness, container states, restart counts and owner references."""
+    """Get one named Pod's status, containers, restarts, node and controller/owner chain."""
     pod = _get(core, "read_namespaced_pod", name, namespace)
     if pod is None:
         return _not_found("Pod", name, namespace)
+    owners=[]
+    for owner in (pod.metadata.owner_references or []):
+        item={"kind":owner.kind,"name":owner.name}
+        if owner.kind=="ReplicaSet":
+            rs=_get(apps,"read_namespaced_replica_set",owner.name,namespace)
+            if rs:
+                item["owners"]=[{"kind":x.kind,"name":x.name} for x in (rs.metadata.owner_references or [])]
+        elif owner.kind=="Job":
+            from kubernetes.client import BatchV1Api
+            job=_get(BatchV1Api(api_client),"read_namespaced_job",owner.name,namespace)
+            if job:
+                item["owners"]=[{"kind":x.kind,"name":x.name} for x in (job.metadata.owner_references or [])]
+        owners.append(item)
     status = pod.status
     return {"kind":"Pod","name":name,"namespace":namespace,"phase":status.phase,
-            "pod_ip":pod.status.pod_ip,"node":pod.spec.node_name,
-            "owners":[{"kind":o.kind,"name":o.name,"uid":o.uid} for o in (pod.metadata.owner_references or [])],
+            "pod_ip":status.pod_ip,"node":pod.spec.node_name,"owners":owners,
             "containers":[{"name":s.name,"ready":s.ready,"restarts":s.restart_count,
                            "state":_out(s.state),"last_state":_out(s.last_state)}
                           for s in (status.container_statuses or [])]}
@@ -197,8 +212,10 @@ def list_storage_class() -> list[dict]:
 
 @mcp.tool()
 def get_workload_pods(kind: str, name: str, namespace: str) -> dict:
-    """Find Pods owned by one named Deployment, StatefulSet, DaemonSet, or Job using Kubernetes owner references; returns only matching Pods with concise status."""
-    allowed={"Deployment","StatefulSet","DaemonSet","Job"}
+    """Find Pods controlled by one named Deployment, StatefulSet, DaemonSet, Job, or CronJob. Follows owner-reference UIDs and returns only matching Pods."""
+    from kubernetes.client import BatchV1Api
+    batch=BatchV1Api(api_client)
+    allowed={"Deployment","StatefulSet","DaemonSet","Job","CronJob"}
     if kind not in allowed: return {"ok":False,"error":f"kind must be one of {sorted(allowed)}"}
     if kind=="Deployment":
         parent=_get(apps,"read_namespaced_deployment",name,namespace)
@@ -206,25 +223,29 @@ def get_workload_pods(kind: str, name: str, namespace: str) -> dict:
         parent=_get(apps,"read_namespaced_stateful_set",name,namespace)
     elif kind=="DaemonSet":
         parent=_get(apps,"read_namespaced_daemon_set",name,namespace)
+    elif kind=="Job":
+        parent=_get(batch,"read_namespaced_job",name,namespace)
     else:
-        from kubernetes.client import BatchV1Api
-        parent=_get(BatchV1Api(api_client),"read_namespaced_job",name,namespace)
+        parent=_get(batch,"read_namespaced_cron_job",name,namespace)
     if parent is None: return _not_found(kind,name,namespace)
 
-    # A Deployment owns ReplicaSets, and ReplicaSets own Pods. Other supported
-    # workload kinds own Pods directly. Resolve by UID, never by pod-name guess.
     owner_uids={parent.metadata.uid}
     if kind=="Deployment":
-        for rs in apps.list_namespaced_replica_set(namespace, limit=500).items:
+        for rs in apps.list_namespaced_replica_set(namespace,limit=500).items:
             if any(o.uid==parent.metadata.uid for o in (rs.metadata.owner_references or [])):
                 owner_uids.add(rs.metadata.uid)
+    elif kind=="CronJob":
+        for job in batch.list_namespaced_job(namespace,limit=500).items:
+            if any(o.uid==parent.metadata.uid for o in (job.metadata.owner_references or [])):
+                owner_uids.add(job.metadata.uid)
 
-    pods=core.list_namespaced_pod(namespace, limit=500).items
+    pods=core.list_namespaced_pod(namespace,limit=500).items
     matches=[]
     for pod in pods:
         if any(o.uid in owner_uids for o in (pod.metadata.owner_references or [])):
             st=pod.status
             matches.append({"name":pod.metadata.name,"phase":st.phase,"node":pod.spec.node_name,
+                "owners":[{"kind":o.kind,"name":o.name} for o in (pod.metadata.owner_references or [])],
                 "containers":[{"name":c.name,"ready":c.ready,"restarts":c.restart_count,
                                "state":_out(c.state),"last_state":_out(c.last_state)} for c in (st.container_statuses or [])]})
     return {"workload":{"kind":kind,"name":name,"namespace":namespace},"pod_count":len(matches),"pods":matches}
