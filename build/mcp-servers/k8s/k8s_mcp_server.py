@@ -129,11 +129,11 @@ LOG_FAILURE_PATTERN = re.compile(
     r"oomkilled|\bkilled\b|fail(?:ed|ure)?|refused|tim(?:e|ed)[\s_-]*out|"
     r"unhealthy|missing|not found|permission denied|crashloopbackoff|"
     r"imagepullbackoff|errimagepull|back-off|connection reset|"
-    r"http\s*/?\s*[45]\d{2}|status(?:\s*code)?\s*[:=]?\s*[45]\d{2}"
+    r"http\s*/?\s*[45]\d{2}|status(?:\s*code)?\s*[:=]?\s*[45]\d{2}|\b[45]\d{2}\b"
 )
 LOG_MAX_MATCHES = 30
 LOG_MAX_LINE_CHARS = 500
-LOG_MAX_RESPONSE_CHARS = 9000
+LOG_MAX_RESPONSE_CHARS = 6000
 EVENT_MAX_ITEMS = 40
 EVENT_MAX_MESSAGE_CHARS = 400
 
@@ -268,7 +268,6 @@ def get_pod_related_events(namespace: str, pod_name: str) -> dict:
                 "relation": relation,
             })
 
-    add_resource("Pod", pod_name, namespace, "target")
     current = pod
     # Follow controller ownerReferences, e.g. Pod -> ReplicaSet -> Deployment or
     # Pod -> Job -> CronJob. Dynamic resolution also supports custom controllers.
