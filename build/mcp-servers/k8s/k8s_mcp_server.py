@@ -282,14 +282,19 @@ def get_pod_related_events(namespace: str, pod_name: str) -> dict:
         if not owner_kind or not owner_name or not owner_api_version:
             break
         add_resource(owner_kind, owner_name, namespace, "owner")
-        owner_resource = dynamic_client.resources.get(
-            api_version=owner_api_version, kind=owner_kind
-        )
-        owner = (
-            owner_resource.get(name=owner_name, namespace=namespace)
-            if owner_resource.namespaced
-            else owner_resource.get(name=owner_name)
-        )
+        try:
+            owner_resource = dynamic_client.resources.get(
+                api_version=owner_api_version, kind=owner_kind
+            )
+            owner = (
+                owner_resource.get(name=owner_name, namespace=namespace)
+                if owner_resource.namespaced
+                else owner_resource.get(name=owner_name)
+            )
+        except Exception as exc:
+            # Preserve already discovered owner identity and continue collecting
+            # events for directly linked PVCs and the assigned Node.
+            break
         current = owner
 
     pod_spec = pod.spec
