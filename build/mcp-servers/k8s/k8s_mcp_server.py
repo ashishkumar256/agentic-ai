@@ -1,4 +1,5 @@
 import logging
+import re
 import time
 
 import yaml
@@ -122,45 +123,213 @@ def list_pods(namespace: str) -> list[dict]:
     return pods
 
 
+LOG_FAILURE_PATTERN = re.compile(
+    r"(?i)(\berror\b|\bfatal\b|\bpanic\b|\bcritical\b|"
+    r"\bexception\b|stack[\s_-]*trace|traceback|\bwarning\b|\bwarn\b|"
+    r"oomkilled|\bkilled\b|fail(?:ed|ure)?|refused|tim(?:e|ed)[\s_-]*out|"
+    r"unhealthy|missing|not found|permission denied|crashloopbackoff|"
+    r"imagepullbackoff|errimagepull|back-off|connection reset|"
+    r"http\s*/?\s*[45]\d{2}|status(?:\s*code)?\s*[:=]?\s*[45]\d{2}"
+)
+LOG_MAX_MATCHES = 30
+LOG_MAX_LINE_CHARS = 500
+LOG_MAX_RESPONSE_CHARS = 9000
+EVENT_MAX_ITEMS = 40
+EVENT_MAX_MESSAGE_CHARS = 400
+
+
+def _event_time(event):
+    timestamp = (
+        event.event_time
+        or event.last_timestamp
+        or event.first_timestamp
+        or event.metadata.creation_timestamp
+    )
+    return timestamp.isoformat() if timestamp else None
+
+
+def _event_record(event) -> dict:
+    involved = event.involved_object
+    return {
+        "type": event.type,
+        "reason": event.reason,
+        "message": (event.message or "")[:EVENT_MAX_MESSAGE_CHARS],
+        "count": event.count,
+        "timestamp": _event_time(event),
+        "object": f"{involved.kind}/{involved.name}",
+        "namespace": event.metadata.namespace,
+    }
+
+
+def _events_for_resource(namespace: str | None, kind: str, name: str) -> list[dict]:
+    selector = f"involvedObject.kind={kind},involvedObject.name={name}"
+    if namespace:
+        response = core_v1.list_namespaced_event(
+            namespace=namespace, field_selector=selector, limit=100
+        )
+    else:
+        response = core_v1.list_event_for_all_namespaces(
+            field_selector=selector, limit=100
+        )
+    return [_event_record(event) for event in response.items]
+
+
+def _object_value(obj, key: str, default=None):
+    if isinstance(obj, dict):
+        return obj.get(key, default)
+    return getattr(obj, key, default)
+
+
 @mcp.tool()
 def get_pod_logs(
     namespace: str,
     pod_name: str,
     tail_lines: int = 100,
     container: str | None = None,
-) -> str:
-    """Get recent logs from a pod; optionally select a container."""
-    if not 1 <= tail_lines <= 1000:
-        raise ValueError("tail_lines must be between 1 and 1000")
-    return core_v1.read_namespaced_pod_log(
-        name=pod_name, namespace=namespace, tail_lines=tail_lines, container=container
-    )
+) -> dict:
+    """Return only diagnostic log lines (errors, warnings, exceptions and common failure signals), with bounded context and response size. No matches does not mean the pod is healthy."""
+    if not 1 <= tail_lines <= 200:
+        raise ValueError("tail_lines must be between 1 and 200")
+    raw_logs = core_v1.read_namespaced_pod_log(
+        name=pod_name,
+        namespace=namespace,
+        tail_lines=tail_lines,
+        container=container,
+        timestamps=True,
+    ) or ""
+    lines = raw_logs.splitlines()
+    matches = [index for index, line in enumerate(lines) if LOG_FAILURE_PATTERN.search(line)]
+    selected: list[int] = []
+    for index in matches:
+        # Keep one adjacent line on either side when available for diagnostic context.
+        for candidate in (index - 1, index, index + 1):
+            if 0 <= candidate < len(lines) and candidate not in selected:
+                selected.append(candidate)
+    selected = selected[-LOG_MAX_MATCHES:]
+    filtered_lines = [lines[index][:LOG_MAX_LINE_CHARS] for index in selected]
+    response_chars = 0
+    bounded_lines = []
+    for line in filtered_lines:
+        remaining = LOG_MAX_RESPONSE_CHARS - response_chars
+        if remaining <= 0:
+            break
+        bounded = line[:remaining]
+        bounded_lines.append(bounded)
+        response_chars += len(bounded)
+    return {
+        "pod": pod_name,
+        "namespace": namespace,
+        "container": container,
+        "scanned_lines": len(lines),
+        "matched_lines": len(matches),
+        "returned_lines": len(bounded_lines),
+        "filtered": True,
+        "logs": bounded_lines,
+        "message": (
+            "No diagnostic log patterns matched in the scanned lines; this is not proof of health."
+            if not matches else None
+        ),
+    }
 
 
 @mcp.tool()
-def get_pod_events(namespace: str, pod_name: str) -> list[dict]:
-    """Get recent Kubernetes events for a pod that is not healthy or has unready containers, especially scheduling, image-pull, and volume-mount problems."""
-    result = core_v1.list_namespaced_event(
-        namespace=namespace,
-        field_selector=f"involvedObject.kind=Pod,involvedObject.name={pod_name}",
-    )
-    events = []
-    for event in result.items:
-        timestamp = (
-            event.event_time
-            or event.last_timestamp
-            or event.first_timestamp
-            or event.metadata.creation_timestamp
+def get_pod_events(namespace: str, pod_name: str) -> dict:
+    """Get events associated specifically with one Pod. Pair with get_pod_related_events for an initial diagnostic snapshot."""
+    events = _events_for_resource(namespace, "Pod", pod_name)
+    events.sort(key=lambda item: item["timestamp"] or "", reverse=True)
+    return {
+        "resource": f"Pod/{pod_name}",
+        "namespace": namespace,
+        "count": len(events),
+        "events": events[:EVENT_MAX_ITEMS],
+    }
+
+
+@mcp.tool()
+def get_pod_related_events(namespace: str, pod_name: str) -> dict:
+    """Collect events for a Pod's owner/controller chain and directly linked PVCs and assigned Node. This compact snapshot complements get_pod_events."""
+    pod = core_v1.read_namespaced_pod(name=pod_name, namespace=namespace)
+    resources: list[dict] = []
+    seen: set[tuple[str, str, str | None]] = set()
+
+    def add_resource(kind: str, name: str, resource_namespace: str | None, relation: str):
+        key = (kind, name, resource_namespace)
+        if key not in seen:
+            seen.add(key)
+            resources.append({
+                "kind": kind,
+                "name": name,
+                "namespace": resource_namespace,
+                "relation": relation,
+            })
+
+    add_resource("Pod", pod_name, namespace, "target")
+    current = pod
+    # Follow controller ownerReferences, e.g. Pod -> ReplicaSet -> Deployment or
+    # Pod -> Job -> CronJob. Dynamic resolution also supports custom controllers.
+    for _ in range(8):
+        metadata = _object_value(current, "metadata")
+        owner_refs = _object_value(metadata, "owner_references", []) or []
+        if not owner_refs:
+            break
+        controller_ref = next(
+            (ref for ref in owner_refs if _object_value(ref, "controller", False)),
+            owner_refs[0],
         )
-        events.append({
-            "type": event.type,
-            "reason": event.reason,
-            "message": event.message,
-            "count": event.count,
-            "timestamp": timestamp.isoformat() if timestamp else None,
-            "object": f"{event.involved_object.kind}/{event.involved_object.name}",
-        })
-    return sorted(events, key=lambda item: item["timestamp"] or "")
+        owner_kind = _object_value(controller_ref, "kind")
+        owner_name = _object_value(controller_ref, "name")
+        owner_api_version = _object_value(controller_ref, "api_version")
+        if not owner_kind or not owner_name or not owner_api_version:
+            break
+        add_resource(owner_kind, owner_name, namespace, "owner")
+        owner_resource = dynamic_client.resources.get(
+            api_version=owner_api_version, kind=owner_kind
+        )
+        owner = (
+            owner_resource.get(name=owner_name, namespace=namespace)
+            if owner_resource.namespaced
+            else owner_resource.get(name=owner_name)
+        )
+        current = owner
+
+    pod_spec = pod.spec
+    for volume in (pod_spec.volumes or []) if pod_spec else []:
+        claim = volume.persistent_volume_claim
+        if claim and claim.claim_name:
+            add_resource("PersistentVolumeClaim", claim.claim_name, namespace, "pod-volume")
+    if pod_spec and pod_spec.node_name:
+        add_resource("Node", pod_spec.node_name, None, "assigned-node")
+
+    all_events: list[dict] = []
+    errors: list[dict] = []
+    for resource in resources:
+        try:
+            all_events.extend(_events_for_resource(
+                resource["namespace"], resource["kind"], resource["name"]
+            ))
+        except Exception as exc:
+            errors.append({
+                "resource": f"{resource['kind']}/{resource['name']}",
+                "error": f"{type(exc).__name__}: {exc}"[:300],
+            })
+
+    unique: dict[tuple, dict] = {}
+    for event in all_events:
+        key = (event["object"], event["namespace"], event["reason"], event["message"])
+        previous = unique.get(key)
+        if previous is None or (event["timestamp"] or "") > (previous["timestamp"] or ""):
+            unique[key] = event
+    ordered_events = sorted(
+        unique.values(), key=lambda item: item["timestamp"] or "", reverse=True
+    )
+    return {
+        "pod": pod_name,
+        "namespace": namespace,
+        "resources_inspected": resources,
+        "event_count": len(ordered_events),
+        "events": ordered_events[:EVENT_MAX_ITEMS],
+        "lookup_errors": errors,
+    }
 
 
 @mcp.tool()
