@@ -175,9 +175,14 @@ def _events_for_resource(namespace: str | None, kind: str, name: str) -> list[di
 
 
 def _object_value(obj, key: str, default=None):
+    # Kubernetes typed models expose snake_case attributes; DynamicClient
+    # ResourceInstance objects may expose the original camelCase API fields.
+    camel_key = key.split("_")[0] + "".join(
+        part[:1].upper() + part[1:] for part in key.split("_")[1:]
+    )
     if isinstance(obj, dict):
-        return obj.get(key, default)
-    return getattr(obj, key, default)
+        return obj.get(key, obj.get(camel_key, default))
+    return getattr(obj, key, getattr(obj, camel_key, default))
 
 
 @mcp.tool()
