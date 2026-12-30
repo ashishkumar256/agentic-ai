@@ -8,7 +8,7 @@ class Settings(BaseSettings):
     groq_model: str = "openai/gpt-oss-120b"
     groq_max_tokens: int = 4096
     groq_temperature: float = 0.1
-    kubernetes_mcp_url: str = "http://k8s-mcp-server:8000/mcp"
+    kubernetes_mcp_url: str = "http://k8s-mcp-server:8001/mcp"
     mcp_timeout_seconds: int = 30
     max_tool_rounds: int = 20
     max_tool_result_chars: int = 6000

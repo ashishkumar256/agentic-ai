@@ -2,7 +2,7 @@ replicaCount: 1
 
 image:
   repository: ashishkumar256/orchestrator-agent
-  tag: dev
+  tag: dev_v2
   pullPolicy: IfNotPresent
 
 service:

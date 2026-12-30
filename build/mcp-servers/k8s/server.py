@@ -127,6 +127,68 @@ def get_node(name: str) -> dict:
             "conditions":conditions,"capacity":obj.status.capacity,"allocatable":obj.status.allocatable}
 
 @mcp.tool()
+def get_storage_class(name: str) -> dict:
+    """Get one named StorageClass. Use list_storage_class only when no StorageClass identity is known."""
+    try:
+        obj=storage.read_storage_class(name)
+    except ApiException as exc:
+        if exc.status == 404: return _not_found("StorageClass",name)
+        raise
+    return {"kind":"StorageClass","name":name,"provisioner":obj.provisioner,
+            "reclaim_policy":obj.reclaim_policy,"volume_binding_mode":obj.volume_binding_mode,
+            "parameters":obj.parameters or {}}
+
+@mcp.tool()
+def get_pv(name: str) -> dict:
+    """Get one named PersistentVolume's phase, capacity, access modes, claim reference and StorageClass."""
+    obj=_get(core,"read_persistent_volume",name)
+    if obj is None: return _not_found("PersistentVolume",name)
+    return {"kind":"PersistentVolume","name":name,"phase":obj.status.phase,
+            "capacity":obj.spec.capacity,"access_modes":obj.spec.access_modes,
+            "storage_class":obj.spec.storage_class_name,
+            "claim_ref":_out(obj.spec.claim_ref) if obj.spec.claim_ref else None}
+
+@mcp.tool()
+def get_rs(name: str, namespace: str) -> dict:
+    """Get one named ReplicaSet's desired, current, ready and available replica counts."""
+    obj=_get(apps,"read_namespaced_replica_set",name,namespace)
+    if obj is None: return _not_found("ReplicaSet",name,namespace)
+    s=obj.status
+    return {"kind":"ReplicaSet","name":name,"namespace":namespace,"replicas":obj.spec.replicas,
+            "ready_replicas":s.ready_replicas or 0,"available_replicas":s.available_replicas or 0,
+            "owners":[{"kind":o.kind,"name":o.name} for o in (obj.metadata.owner_references or [])]}
+
+@mcp.tool()
+def get_job(name: str, namespace: str) -> dict:
+    """Get one named Job's completion state, counters, conditions and owner references."""
+    from kubernetes.client import BatchV1Api
+    obj=_get(BatchV1Api(api_client),"read_namespaced_job",name,namespace)
+    if obj is None: return _not_found("Job",name,namespace)
+    s=obj.status
+    return {"kind":"Job","name":name,"namespace":namespace,"active":s.active or 0,
+            "succeeded":s.succeeded or 0,"failed":s.failed or 0,
+            "conditions":[_out(c) for c in (s.conditions or [])],
+            "owners":[{"kind":o.kind,"name":o.name} for o in (obj.metadata.owner_references or [])]}
+
+@mcp.tool()
+def get_cronjob(name: str, namespace: str) -> dict:
+    """Get one named CronJob's schedule, suspend state and last schedule time."""
+    from kubernetes.client import BatchV1Api
+    obj=_get(BatchV1Api(api_client),"read_namespaced_cron_job",name,namespace)
+    if obj is None: return _not_found("CronJob",name,namespace)
+    return {"kind":"CronJob","name":name,"namespace":namespace,"schedule":obj.spec.schedule,
+            "suspend":obj.spec.suspend,"last_schedule_time":str(obj.status.last_schedule_time) if obj.status.last_schedule_time else None,
+            "active_jobs":[_out(x) for x in (obj.status.active or [])]}
+
+@mcp.tool()
+def get_cm(name: str, namespace: str) -> dict:
+    """Get metadata and key names for one ConfigMap without returning its values."""
+    obj=_get(core,"read_namespaced_config_map",name,namespace)
+    if obj is None: return _not_found("ConfigMap",name,namespace)
+    return {"kind":"ConfigMap","name":name,"namespace":namespace,
+            "keys":sorted(list((obj.data or {}).keys()) + list((obj.binary_data or {}).keys()))}
+
+@mcp.tool()
 def list_storage_class() -> list[dict]:
     """List StorageClasses only when no specific StorageClass identity is known or available."""
     result=storage.list_storage_class()
@@ -148,12 +210,19 @@ def get_workload_pods(kind: str, name: str, namespace: str) -> dict:
         from kubernetes.client import BatchV1Api
         parent=_get(BatchV1Api(api_client),"read_namespaced_job",name,namespace)
     if parent is None: return _not_found(kind,name,namespace)
-    parent_uid=parent.metadata.uid
+
+    # A Deployment owns ReplicaSets, and ReplicaSets own Pods. Other supported
+    # workload kinds own Pods directly. Resolve by UID, never by pod-name guess.
+    owner_uids={parent.metadata.uid}
+    if kind=="Deployment":
+        for rs in apps.list_namespaced_replica_set(namespace, limit=500).items:
+            if any(o.uid==parent.metadata.uid for o in (rs.metadata.owner_references or [])):
+                owner_uids.add(rs.metadata.uid)
+
     pods=core.list_namespaced_pod(namespace, limit=500).items
     matches=[]
     for pod in pods:
-        owners=pod.metadata.owner_references or []
-        if any(o.uid==parent_uid for o in owners):
+        if any(o.uid in owner_uids for o in (pod.metadata.owner_references or [])):
             st=pod.status
             matches.append({"name":pod.metadata.name,"phase":st.phase,"node":pod.spec.node_name,
                 "containers":[{"name":c.name,"ready":c.ready,"restarts":c.restart_count,
