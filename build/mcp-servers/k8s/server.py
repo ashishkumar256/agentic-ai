@@ -250,6 +250,95 @@ def get_workload_pods(kind: str, name: str, namespace: str) -> dict:
     return {"workload":{"kind":kind,"name":name,"namespace":namespace},"pod_count":len(matches),"pods":matches}
 
 @mcp.tool()
+def get_workload_diagnostics(kind: str, name: str, namespace: str, tail_lines: int = 60) -> dict:
+    """Inspect one named workload and gather only its owned Pods, Pod status, related Events, referenced PVC status, and bounded logs for unhealthy Pods. Supports Deployment, StatefulSet, DaemonSet, Job and CronJob."""
+    from kubernetes.client import BatchV1Api
+    batch=BatchV1Api(api_client)
+    if kind not in {"Deployment","StatefulSet","DaemonSet","Job","CronJob"}:
+        return {"ok":False,"error":"kind must be Deployment, StatefulSet, DaemonSet, Job or CronJob"}
+    if not 1 <= tail_lines <= 200:
+        return {"ok":False,"error":"tail_lines must be between 1 and 200"}
+
+    if kind=="Deployment":
+        parent=_get(apps,"read_namespaced_deployment",name,namespace)
+        status={"replicas":parent.spec.replicas,"ready_replicas":parent.status.ready_replicas or 0,
+                "available_replicas":parent.status.available_replicas or 0} if parent else None
+    elif kind=="StatefulSet":
+        parent=_get(apps,"read_namespaced_stateful_set",name,namespace)
+        status={"replicas":parent.spec.replicas,"ready_replicas":parent.status.ready_replicas or 0,
+                "current_replicas":parent.status.current_replicas or 0} if parent else None
+    elif kind=="DaemonSet":
+        parent=_get(apps,"read_namespaced_daemon_set",name,namespace)
+        status={"desired":parent.status.desired_number_scheduled,"ready":parent.status.number_ready,
+                "current":parent.status.current_number_scheduled} if parent else None
+    elif kind=="Job":
+        parent=_get(batch,"read_namespaced_job",name,namespace)
+        status={"active":parent.status.active or 0,"succeeded":parent.status.succeeded or 0,
+                "failed":parent.status.failed or 0} if parent else None
+    else:
+        parent=_get(batch,"read_namespaced_cron_job",name,namespace)
+        status={"schedule":parent.spec.schedule,"suspend":parent.spec.suspend,
+                "last_schedule_time":str(parent.status.last_schedule_time) if parent.status.last_schedule_time else None} if parent else None
+    if parent is None:
+        return _not_found(kind,name,namespace)
+
+    owner_uids={parent.metadata.uid}
+    if kind=="Deployment":
+        for rs in apps.list_namespaced_replica_set(namespace,limit=500).items:
+            if any(o.uid==parent.metadata.uid for o in (rs.metadata.owner_references or [])):
+                owner_uids.add(rs.metadata.uid)
+    elif kind=="CronJob":
+        for job in batch.list_namespaced_job(namespace,limit=500).items:
+            if any(o.uid==parent.metadata.uid for o in (job.metadata.owner_references or [])):
+                owner_uids.add(job.metadata.uid)
+
+    pods=core.list_namespaced_pod(namespace,limit=500).items
+    related=[p for p in pods if any(o.uid in owner_uids for o in (p.metadata.owner_references or []))]
+    pod_results=[]
+    pvc_results={}
+    for pod in related:
+        st=pod.status
+        containers=[{"name":c.name,"ready":c.ready,"restarts":c.restart_count,
+                     "state":_out(c.state),"last_state":_out(c.last_state)}
+                    for c in (st.container_statuses or [])]
+        unhealthy=st.phase!="Running" or any(not c["ready"] or c["restarts"]>0 for c in containers)
+        event_result=core.list_namespaced_event(namespace,
+            field_selector=f"involvedObject.kind=Pod,involvedObject.name={pod.metadata.name}",limit=10)
+        events=[{"type":e.type,"reason":e.reason,"message":e.message,"count":e.count}
+                for e in event_result.items]
+        pod_item={"name":pod.metadata.name,"phase":st.phase,"node":pod.spec.node_name,
+                  "owners":[{"kind":o.kind,"name":o.name} for o in (pod.metadata.owner_references or [])],
+                  "containers":containers,"events":events}
+        if unhealthy and pod.spec.containers:
+            selected=next((c.name for c in pod.spec.containers),None)
+            try:
+                logs=core.read_namespaced_pod_log(name=pod.metadata.name,namespace=namespace,
+                    container=selected,tail_lines=tail_lines,timestamps=True,
+                    previous=any(c["restarts"]>0 for c in containers))
+                pod_item["diagnostic_logs"]=logs[-4000:]
+                pod_item["logs_truncated"]=len(logs)>4000
+            except ApiException as exc:
+                pod_item["diagnostic_logs_error"]=f"{exc.status}: {exc.reason}"
+        for volume in (pod.spec.volumes or []):
+            claim=volume.persistent_volume_claim
+            if claim and claim.claim_name not in pvc_results:
+                pvc=_get(core,"read_namespaced_persistent_volume_claim",claim.claim_name,namespace)
+                pvc_results[claim.claim_name]=(
+                    {"name":claim.claim_name,"phase":pvc.status.phase,
+                     "storage_class":pvc.spec.storage_class_name,"volume":pvc.spec.volume_name,
+                     "requested":pvc.spec.resources.requests.get("storage") if pvc.spec.resources and pvc.spec.resources.requests else None}
+                    if pvc else _not_found("PersistentVolumeClaim",claim.claim_name,namespace)
+                )
+        pod_results.append(pod_item)
+
+    workload_events=core.list_namespaced_event(namespace,
+        field_selector=f"involvedObject.kind={kind},involvedObject.name={name}",limit=10)
+    events=[{"type":e.type,"reason":e.reason,"message":e.message,"count":e.count}
+            for e in workload_events.items]
+    return {"workload":{"kind":kind,"name":name,"namespace":namespace,"status":status,"events":events},
+            "pod_count":len(pod_results),"pods":pod_results,"referenced_pvcs":list(pvc_results.values())}
+
+@mcp.tool()
 def get_pod_logs(name: str, namespace: str, container: str = "", tail_lines: int = 100, previous: bool = False) -> dict:
     """Get logs for one specifically named Pod. Optionally select container, bounded tail lines (1-1000), or previous terminated container."""
     if tail_lines < 1 or tail_lines > 1000: return {"ok":False,"error":"tail_lines must be between 1 and 1000"}

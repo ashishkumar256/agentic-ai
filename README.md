@@ -103,7 +103,7 @@ Do not list every namespace, Pod, or workload when the request identifies a spec
 
 ### Workload and diagnostic tools
 
-- `get_workload_pods(kind, name, namespace)`: find Pods belonging to one Deployment, StatefulSet, DaemonSet, Job or CronJob. Ownership is resolved through Kubernetes owner-reference UIDs, including Deployment → ReplicaSet → Pod and CronJob → Job → Pod.
+- `get_workload_pods(kind, name, namespace)`: find Pods belonging to one Deployment, StatefulSet, DaemonSet, Job or CronJob. Ownership is resolved through Kubernetes owner-reference UIDs, including Deployment → ReplicaSet → Pod and CronJob → Job → Pod.\n- `get_workload_diagnostics(kind, name, namespace, tail_lines?)`: in one targeted call, gather workload status, only its owned Pods, Pod Events, referenced PVC status, and bounded logs for unhealthy Pods. Healthy Pod logs are omitted to save tokens.
 - `get_pod_logs(name, namespace, container?, tail_lines?, previous?)`: fetch logs directly for a named Pod. The default tail is bounded; returned log text is capped.
 - `get_resource_events(kind, name, namespace)`: fetch events for the exact resource kind and name.
 - `apply_manifest(manifest)`: validate and server-side apply YAML/JSON documents. This is state-changing and requires interactive approval.
