@@ -44,7 +44,7 @@ SENSITIVE_TEXT = re.compile(
     r"(?i)(github_token|groq_api_key|password|token|client_secret)\s*[:=]\s*([^\s,;]+)"
 )
 # These are observational follow-up operations and do not mutate infrastructure.
-AUTO_APPROVE_TOOLS = {"get_pod_events", "get_pod_related_events", "get_pod_logs", "wait_for_deployment_ready"}
+AUTO_APPROVE_TOOLS = {"get_pod_events", "get_pod_related_events", "get_resource_events", "get_pod_logs", "wait_for_deployment_ready"}
 
 
 def redact(value: Any) -> Any:
