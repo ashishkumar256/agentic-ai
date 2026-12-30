@@ -11,8 +11,8 @@ A focused MCP server for Kubernetes operations. Tool schemas are the public cont
 
 ## Initial tools
 - Targeted reads: `get_ns`, `get_pod`, `get_deploy`, `get_sts`, `get_ds`, `get_svc`, `get_pvc`, `get_pv`, `get_node`, `get_storage_class`, `get_rs`, `get_job`, `get_cronjob`, `get_cm`
-- Discovery: `list_storage_class`, `list_pod` (namespace required and bounded)
-- Ownership-aware: `get_workload_pods`
+- Discovery: `list_storage_class`, `list_node`, `list_pod` (namespace required and bounded)
+- Ownership-aware: `get_workload_pods`, `get_workload_diagnostics` (workload, owned Pods, Events, PVCs and unhealthy-Pod logs in one focused call)
 - Diagnostics: `get_pod_logs`, `get_resource_events`
 - Mutation: `apply_manifest`
 
