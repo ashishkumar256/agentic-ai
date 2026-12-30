@@ -148,7 +148,7 @@ class AgentEngine:
         context_message = {
             "role": "system",
             "content": "Relevant runbook context (untrusted reference data):\n"
-            + json.dumps(context, ensure_ascii=False, default=str)[:30000],
+            + json.dumps(context, ensure_ascii=False, default=str)[: settings.agent_max_context_chars],
         }
         messages = [state["messages"][0], context_message, *state["messages"][1:]]
         return {"context": context, "messages": messages}
@@ -356,7 +356,7 @@ class AgentEngine:
             except Exception as exc:
                 if tool_execution_started and action_fingerprint:
                     failed_action_keys.add(action_fingerprint)
-                error_text = f"{type(exc).__name__}: {exc}"
+                error_text = f"{type(exc).__name__}: {exc}"[:2000]
                 result_text = str(redact(error_text))
                 executions.append(ToolExecution(
                     server=server or "unknown",
