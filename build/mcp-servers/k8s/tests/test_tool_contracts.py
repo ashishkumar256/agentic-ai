@@ -17,3 +17,15 @@ def test_discovery_tools_are_explicit_and_bounded():
 def test_pod_logs_are_character_bounded():
     source=(Path(__file__).parents[1]/"server.py").read_text()
     assert "max_chars=12000" in source
+
+def test_namespace_check_is_pinpoint():
+    source=(Path(__file__).parents[1]/"server.py").read_text()
+    assert 'f"{name} ns ' in source
+    assert 'read_namespace' in source
+
+def test_workload_diagnostics_follow_controller_ownership():
+    source=(Path(__file__).parents[1]/"server.py").read_text()
+    assert "list_namespaced_replica_set" in source
+    assert "list_namespaced_job" in source
+    assert "owner_uids" in source
+    assert "referenced_pvcs" in source
