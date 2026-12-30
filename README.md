@@ -199,7 +199,8 @@ helm upgrade --install orchestrator-agent charts/orchestrator-agent --namespace 
 ```
 
 - Kubernetes MCP NodePort: `30701` (service port `8001`, container port `8000`).
-- Orchestrator Agent NodePort: `30900`.\n- Orchestrator readiness checks the Groq key and discovers/validates the Kubernetes MCP tool catalogue.
+- Orchestrator Agent NodePort: `30900`.
+- Orchestrator readiness checks the Groq key and discovers/validates the Kubernetes MCP tool catalogue.
 - WebSocket: `ws://localhost:30900/ws/chat`.
 - GitHub MCP chart is disabled by default.
 - RAG is not wired into the v2 orchestrator runtime.

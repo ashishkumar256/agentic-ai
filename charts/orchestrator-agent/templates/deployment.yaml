@@ -37,6 +37,9 @@ spec:
             httpGet:
               path: /health/ready
               port: http
+            timeoutSeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
           livenessProbe:
             httpGet:
               path: /health/live
