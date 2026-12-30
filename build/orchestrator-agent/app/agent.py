@@ -18,6 +18,7 @@ class Agent:
             messages.extend(history[-settings.max_history_messages:])
         messages.append({"role": "user", "content": request})
         executions, step = [], 0
+        rejected_actions = set()
 
         for _ in range(settings.max_tool_rounds):
             response = await self.client.chat.completions.create(
@@ -61,12 +62,16 @@ class Agent:
                     result = json.dumps({"ok": False, "error": parse_error})
                     success = False
                 else:
-                    # All state-changing tools require approval unless explicitly
-                    # marked read-only by the MCP tool's annotations.
-                    definition = next((t["function"] for t in mcp.tools if t["function"]["name"] == name), {})
-                    # MCP annotations are not part of OpenAI tool definitions; use
-                    # conservative name classification for the initial K8s server.
+                    # The initial Kubernetes contract treats get_/list_ as reads.
+                    # All other tools require explicit interactive approval.
                     read_only = name.startswith(("get_", "list_"))
+                    action_key=json.dumps([name,args],sort_keys=True,separators=(",",":"))
+                    if not read_only and action_key in rejected_actions:
+                        result=json.dumps({"ok":False,"rejected":True,
+                            "error":"This exact action was previously rejected and will not be retried."})
+                        executions.append({"tool":name,"arguments":args,"success":False,
+                            "status":"rejected","result":result})
+                        return result
                     if not read_only:
                         if approval is None:
                             result=json.dumps({"ok":False,"not_executed":True,
@@ -75,6 +80,7 @@ class Agent:
                                 "status":"not_executed","result":result})
                             return result
                         if not await approval(name,args,step):
+                            rejected_actions.add(action_key)
                             result=json.dumps({"ok":False,"rejected":True,"error":"User rejected this action"})
                             executions.append({"tool":name,"arguments":args,"success":False,
                                 "status":"rejected","result":result})
