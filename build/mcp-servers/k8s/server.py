@@ -1,4 +1,3 @@
-import json
 import logging
 from typing import Any
 from kubernetes import client, config
@@ -54,9 +53,9 @@ def _get(api, method: str, name: str, namespace: str | None = None):
 
 @mcp.tool()
 def get_ns(name: str) -> dict:
-    """Check whether one named Kubernetes namespace exists. Returns only that namespace's existence; never lists namespaces."""
+    """Check one named namespace and return only '<name> ns exists' or '<name> ns does not exist'."""
     obj = _get(core, "read_namespace", name)
-    return {"name": name, "exists": obj is not None, "message": f"namespace {name} {'exists' if obj else 'does not exist'}"}
+    return {"name": name, "exists": obj is not None, "message": f"{name} ns {'exists' if obj else 'does not exist'}"}
 
 @mcp.tool()
 def get_pod(name: str, namespace: str) -> dict:
@@ -256,14 +255,15 @@ def get_pod_logs(name: str, namespace: str, container: str = "", tail_lines: int
     if tail_lines < 1 or tail_lines > 1000: return {"ok":False,"error":"tail_lines must be between 1 and 1000"}
     pod=_get(core,"read_namespaced_pod",name,namespace)
     if pod is None: return _not_found("Pod",name,namespace)
+    selected_container=container or (pod.spec.containers[0].name if pod.spec.containers else "")
     kwargs={"name":name,"namespace":namespace,"tail_lines":tail_lines,"timestamps":True,"previous":previous}
-    if container: kwargs["container"]=container
+    if selected_container: kwargs["container"]=selected_container
     try: logs=core.read_namespaced_pod_log(**kwargs)
     except ApiException as exc: return {"ok":False,"error":f"Unable to fetch logs: {exc.reason}","status":exc.status}
     max_chars=12000
     truncated=len(logs)>max_chars
     if truncated: logs=logs[-max_chars:]
-    return {"pod":name,"namespace":namespace,"container":container or "default-container","previous":previous,"truncated":truncated,"logs":logs}
+    return {"pod":name,"namespace":namespace,"container":selected_container or None,"previous":previous,"truncated":truncated,"logs":logs}
 
 @mcp.tool()
 def get_resource_events(kind: str, name: str, namespace: str) -> dict:

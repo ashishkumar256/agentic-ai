@@ -87,7 +87,7 @@ Prefer a small set of resource-oriented tools with one clear responsibility each
 
 Examples:
 
-- `get_ns(name="middleware")` checks only that namespace and returns a concise exists/does-not-exist result.
+- `get_ns(name="middleware")` checks only that namespace and returns exactly `<name> ns exists` or `<name> ns does not exist`.
 - `get_sts(name="postgres", namespace="middleware")` inspects only that StatefulSet.
 - `get_deploy(name="nginx-deployment", namespace="middleware")` inspects only that Deployment.
 - `get_pod_logs(pod_name="postgres-0", namespace="middleware", ...)` retrieves logs for the named pod directly.
