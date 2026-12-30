@@ -63,7 +63,15 @@ Send a JSON message:
 
 When an MCP action requires approval, the server sends an action/tool preview and waits on the same WebSocket connection. Reply with raw `y` to approve or `n` to reject; do not wrap the approval response in JSON. The agent receives the tool result and continues its reasoning in that same session. Read-only diagnostic tools in the configured auto-approval allowlist do not prompt for approval.
 
-There is intentionally no fixed iteration ceiling. The model is expected to continue until it has no further tool action to request or cannot make progress. This is not a guarantee against a model repeatedly requesting ineffective actions; monitor long-running sessions and disconnect them if necessary. A final response is not proof that an infrastructure change is healthy: verify the relevant Kubernetes resource and application readiness before treating an operational task as complete.
+There is intentionally no fixed iteration ceiling. The workflow continues through model reasoning and MCP tool execution until one of the following terminal conditions is reached:
+
+1. **Requested outcome achieved and validated:** the agent performs the relevant read-only checks (such as resource readiness, events, logs, or application-level validation) and has evidence that the requested outcome is healthy. Applying a manifest or receiving a successful API response alone is not sufficient.
+2. **No useful next action is available:** the model has no further relevant tool action to take and returns its conclusion.
+3. **A required tool fails and recovery is not possible:** the agent may inspect the failure and try a safe, relevant recovery action. If no safe recovery path remains, it must explain the blocker and what is still incomplete.
+4. **The user rejects an approval request:** rejection is enforced by the LangGraph workflow as a hard stop. The rejected action is not executed, remaining actions in that same tool-call batch are skipped, and the model is not given another opportunity to work around the rejection.
+5. **Information or a decision is required from the user:** the agent stops tool execution and asks a clear, specific question rather than guessing.
+
+The workflow enforces the approval-rejection stop programmatically. The other completion and blocker decisions are guided by the agent instructions and the model's assessment of tool results; they are not independent guarantees that the model will always recognize every condition correctly. This is an unbounded workflow, not a guarantee of progress: a model may repeatedly request ineffective actions. Monitor long-running sessions and disconnect them if necessary. Always review the execution trace and verify the relevant resource and application health before treating an operational task as complete.
 
 ## Local NodePort allocation
 
