@@ -1,5 +1,20 @@
+# Python artifacts
 __pycache__/
 *.py[cod]
-.venv/
-.env
 .pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local environments and credentials
+.venv/
+venv/
+.env
+.env.*
+
+# Repository and documentation files
+.git/
+.gitignore
+.dockerignore
+Dockerfile
+README.md
