@@ -33,11 +33,18 @@ def normalize_arguments(schema: dict, arguments: dict[str, Any]) -> dict[str, An
     return normalized
 
 def _groq_schema(schema: dict) -> dict:
-    """Remove JSON Schema metadata that is not part of the callable input contract."""
+    """Remove presentation/default metadata recursively; retain the validation contract."""
     result=copy.deepcopy(schema)
-    result.pop("$schema",None)
-    result.pop("$id",None)
-    result.pop("title",None)
+    def clean(value):
+        if isinstance(value,dict):
+            for key in ("$schema","$id","title","default","examples"):
+                value.pop(key,None)
+            for child in value.values():
+                clean(child)
+        elif isinstance(value,list):
+            for child in value:
+                clean(child)
+    clean(result)
     return result
 
 class MCPConnection:

@@ -84,16 +84,43 @@ class Agent:
                     await progress({"type": "tool_finished", "tool": name, "arguments": args, "step": step, "success": success, "result": result[:1800]})
                 return result
 
-            # Parallel only if all requested tools are read-only. Otherwise preserve order.
-            all_reads = all(call[0].function.name.startswith(("get_", "list_")) for call in calls)
-            if all_reads and len(calls) > 1:
+            read_calls=[item for item in calls if item[0].function.name.startswith(("get_","list_"))]
+            write_calls=[item for item in calls if item not in read_calls]
+            result_by_id={}
+
+            if write_calls and read_calls:
+                # Finish independent read-only gathering first. Defer writes so
+                # the model can re-plan using the gathered facts.
                 import asyncio
-                results = await asyncio.gather(*(execute(*item) for item in calls))
+                read_results=await asyncio.gather(*(execute(*item) for item in read_calls))
+                for item,result in zip(read_calls,read_results):
+                    result_by_id[item[0].id]=result
+                for item in write_calls:
+                    call,args,parse_error=item
+                    result=json.dumps({"ok":False,"not_executed":True,
+                        "reason":"Deferred until the model evaluates the gathered read-only results."})
+                    executions.append({"tool":call.function.name,"arguments":args,
+                        "success":False,"status":"not_executed","result":result})
+                    result_by_id[call.id]=result
+            elif write_calls:
+                # One state-changing action per model decision. The model must
+                # evaluate its result before another mutation is executed.
+                first=write_calls[0]
+                result_by_id[first[0].id]=await execute(*first)
+                for item in write_calls[1:]:
+                    call,args,parse_error=item
+                    result=json.dumps({"ok":False,"not_executed":True,
+                        "reason":"Only one state-changing action is executed per model decision; re-plan after the previous result."})
+                    executions.append({"tool":call.function.name,"arguments":args,
+                        "success":False,"status":"not_executed","result":result})
+                    result_by_id[call.id]=result
             else:
-                results = []
-                for item in calls:
-                    results.append(await execute(*item))
-            for (call, args, parse_error), result in zip(calls, results):
-                messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
+                import asyncio
+                read_results=await asyncio.gather(*(execute(*item) for item in read_calls))
+                for item,result in zip(read_calls,read_results):
+                    result_by_id[item[0].id]=result
+
+            for call,args,parse_error in calls:
+                messages.append({"role":"tool","tool_call_id":call.id,"content":result_by_id[call.id]})
 
         return "Stopped because the tool-call round budget was reached. The requested outcome is not confirmed.", executions, messages
