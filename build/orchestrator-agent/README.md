@@ -13,14 +13,46 @@ AI Agent (FastAPI + LangGraph + Groq)
         v                  v
    RAG retrieval       MCP Gateway
                            |
-                    Kubernetes / GitHub
+                    Active MCP servers
+                    (Kubernetes / GitHub)
 ```
 
 - **Groq LLM** interprets the request and selects tools.
 - **LangGraph** controls workflow order, state transitions and the bounded tool loop.
 - **RAG** supplies runbook context; it does not execute operations.
-- **MCP** exposes Kubernetes and GitHub operations and executes selected tools.
+- **MCP** exposes only the servers enabled through Helm values and executes selected tools.
 - The agent records tool execution evidence and does not claim success without tool confirmation.
+
+## Active MCP server configuration
+
+Control which MCP servers the agent connects to using `config.activeMcpServers` in `charts/orchestrator-agent/values.yaml`.
+
+The default configuration enables Kubernetes only:
+
+```yaml
+config:
+  activeMcpServers:
+    - kubernetes
+```
+
+Enable both Kubernetes and GitHub when needed:
+
+```yaml
+config:
+  activeMcpServers:
+    - kubernetes
+    - github
+```
+
+You can also override the list during deployment:
+
+```bash
+helm upgrade --install orchestrator-agent ./charts/orchestrator-agent \
+  --namespace ai \
+  --set-json 'config.activeMcpServers=["kubernetes"]'
+```
+
+Supported names are `kubernetes` and `github`. The gateway connects to and discovers tools only from the listed servers. An unknown name, duplicate name, or empty list fails fast with a clear configuration error. URLs for each server remain independently configurable through `config.kubernetesMcpUrl` and `config.githubMcpUrl`.
 
 ## Interactive WebSocket terminal
 
@@ -81,6 +113,7 @@ python -m venv .venv
 pip install -r requirements.txt
 export GROQ_API_KEY="..."
 export GROQ_MODEL="openai/gpt-oss-120b"
+export ACTIVE_MCP_SERVERS='["kubernetes"]'
 export KUBERNETES_MCP_URL="http://localhost:30701/mcp"
 export GITHUB_MCP_URL="http://localhost:30702/mcp"
 export RAG_BASE_URL="http://localhost:30800"
@@ -101,6 +134,7 @@ Implemented:
 - Interactive per-tool approval over the same WebSocket connection.
 - Step-by-step MCP tool progress and result messages.
 - LangGraph workflow for RAG retrieval, Groq reasoning, bounded MCP tool execution and final response.
+- Configurable MCP server selection through Helm values.
 - MCP Streamable HTTP client for Kubernetes and GitHub.
 - Tool execution evidence in the HTTP response and WebSocket workflow.
 
