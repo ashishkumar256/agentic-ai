@@ -10,7 +10,8 @@ A Python-based Kubernetes operations agent built around:
 - `build/mcp-servers/`: Kubernetes and GitHub MCP server source and Docker build contexts.
 - `build/rag/`: RAG service Docker build contexts.
 - `charts/common/`: shared services such as Valkey.
-- `charts/mcp-servers/`: Kubernetes and GitHub MCP server umbrella chart.
+- `charts/mcp-servers/mcp-server/k8s/`: standalone Kubernetes MCP Server chart.
+- `charts/mcp-servers/mcp-server/github/`: standalone GitHub MCP Server chart.
 - `charts/rag/charts/`: RAG umbrella chart and its components.
 - `charts/ai-agent/`: AI Agent umbrella chart and API subchart.
 
@@ -79,14 +80,27 @@ Install the common stack and RAG stack in the same namespace initially. RAG expe
 
 ```bash
 helm dependency build charts/common
-helm dependency build charts/mcp-servers
 helm dependency build charts/ai-agent
 helm dependency build charts/rag/charts
 
 helm upgrade --install common charts/common --namespace ai --create-namespace
 ```
 
-Install MCP and RAG using the credential values documented in their charts. Build and push the Python Agent image before enabling the AI Agent chart:
+Install the two MCP servers directly from their standalone charts; no umbrella chart or dependency build is required. Build and push their images before installation:
+
+```bash
+helm upgrade --install k8s-mcp-server charts/mcp-servers/mcp-server/k8s \\
+  --namespace ai --create-namespace \\
+  --set-string image.repository=ashishkumar256/kubernetes-mcp-server \\
+  --set-string image.tag=dev
+
+helm upgrade --install github-mcp-server charts/mcp-servers/mcp-server/github \\
+  --namespace ai \\
+  --set-string image.tag=dev \\
+  --set-string credentials.githubToken="$GITHUB_TOKEN"
+```
+
+Install RAG using the credential values documented in its charts. Build and push the Python Agent image before enabling the AI Agent chart:
 
 ```bash
 helm upgrade --install ai-agent charts/ai-agent \
