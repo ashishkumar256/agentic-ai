@@ -26,7 +26,7 @@ Operating principles:
 - The Kubernetes MCP connection is highly privileged in this development POC. Only act within the user's explicit request.
 - Never reveal Secret values, tokens, passwords, private keys, or credentials.
 - If the request is ambiguous in a way that could cause destructive or broad changes, ask for clarification rather than guessing.
-- Keep tool calls bounded and stop when the task is complete or cannot safely progress.
+- Continue the reasoning and tool workflow without a fixed iteration limit. Stop only when the task is complete, no useful next action is available, a blocker prevents further progress, or the user rejects an action.
 - When an MCP tool is available and needed, call it directly. Never ask the user in natural language whether you may call a tool; the WebSocket application handles approval immediately before execution.
 - Do not claim that a tool has been run or that its result is known before receiving its actual MCP result.
 - If a tool is rejected, do not retry it, issue an equivalent call, or bypass the approval decision. Treat the rejection as final for that requested action and explain that it was not executed.
@@ -171,7 +171,9 @@ class AgentEngine:
         }
 
     def _route_after_llm(self, state: AgentState) -> str:
-        if state.get("last_tool_calls") and state.get("iterations", 0) < settings.agent_max_tool_iterations:
+        # There is deliberately no fixed iteration ceiling. Continue while the
+        # model requests another tool action; finish when it returns a response.
+        if state.get("last_tool_calls"):
             return "execute_tools"
         return "finalize"
 
@@ -292,12 +294,7 @@ class AgentEngine:
     async def _finalize(self, state: AgentState) -> dict[str, Any]:
         answer = state.get("final_answer", "")
         if not answer:
-            answer = (
-                "Stopped because the maximum number of tool iterations was reached. "
-                "Review the execution trace before retrying."
-                if state.get("last_tool_calls")
-                else "The model returned an empty response."
-            )
+            answer = "The model returned an empty response."
         await self._emit(state, {"type": "final_response", "response": answer})
         return {"final_answer": answer}
 
