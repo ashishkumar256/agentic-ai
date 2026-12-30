@@ -1,0 +1,218 @@
+import json
+import logging
+from typing import Any
+from kubernetes import client, config
+from kubernetes.client.exceptions import ApiException
+from kubernetes.config.config_exception import ConfigException
+from kubernetes.dynamic import DynamicClient
+from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
+
+logging.basicConfig(level=logging.INFO)
+log = logging.getLogger("kubernetes-mcp")
+
+try:
+    config.load_incluster_config()
+    log.info("Loaded in-cluster Kubernetes configuration")
+except ConfigException:
+    config.load_kube_config()
+    log.info("Loaded local kubeconfig")
+
+api_client = client.ApiClient()
+core = client.CoreV1Api(api_client)
+apps = client.AppsV1Api(api_client)
+storage = client.StorageV1Api(api_client)
+dynamic = DynamicClient(api_client)
+
+mcp = FastMCP(
+    "Kubernetes MCP Server",
+    host="0.0.0.0",
+    port=8000,
+    stateless_http=True,
+    json_response=True,
+    transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+)
+
+def _out(data: Any) -> dict:
+    return data.to_dict() if hasattr(data, "to_dict") else data
+
+def _not_found(kind: str, name: str, namespace: str | None = None) -> dict:
+    scope = f" in namespace {namespace}" if namespace else ""
+    return {"exists": False, "kind": kind, "name": name, "message": f"{kind} {name}{scope} does not exist"}
+
+def _get(api, method: str, name: str, namespace: str | None = None):
+    try:
+        fn = getattr(api, method)
+        return fn(name=name, namespace=namespace) if namespace is not None else fn(name=name)
+    except ApiException as exc:
+        if exc.status == 404:
+            return None
+        raise
+
+@mcp.tool()
+def get_ns(name: str) -> dict:
+    """Check whether one named Kubernetes namespace exists. Returns only that namespace's existence; never lists namespaces."""
+    obj = _get(core, "read_namespace", name)
+    return {"name": name, "exists": obj is not None, "message": f"namespace {name} {'exists' if obj else 'does not exist'}"}
+
+@mcp.tool()
+def get_pod(name: str, namespace: str) -> dict:
+    """Get status of one named Pod in a namespace, including phase, readiness, container states, restart counts and owner references."""
+    pod = _get(core, "read_namespaced_pod", name, namespace)
+    if pod is None:
+        return _not_found("Pod", name, namespace)
+    status = pod.status
+    return {"kind":"Pod","name":name,"namespace":namespace,"phase":status.phase,
+            "pod_ip":pod.status.pod_ip,"node":pod.spec.node_name,
+            "owners":[{"kind":o.kind,"name":o.name,"uid":o.uid} for o in (pod.metadata.owner_references or [])],
+            "containers":[{"name":s.name,"ready":s.ready,"restarts":s.restart_count,
+                           "state":_out(s.state),"last_state":_out(s.last_state)}
+                          for s in (status.container_statuses or [])]}
+
+@mcp.tool()
+def get_deploy(name: str, namespace: str) -> dict:
+    """Get one named Deployment's rollout status and replica counts. Does not list other Deployments."""
+    obj = _get(apps,"read_namespaced_deployment",name,namespace)
+    if obj is None: return _not_found("Deployment",name,namespace)
+    s=obj.status
+    return {"kind":"Deployment","name":name,"namespace":namespace,"replicas":obj.spec.replicas,
+            "ready_replicas":s.ready_replicas or 0,"available_replicas":s.available_replicas or 0,
+            "updated_replicas":s.updated_replicas or 0,"conditions":[_out(x) for x in (s.conditions or [])]}
+
+@mcp.tool()
+def get_sts(name: str, namespace: str) -> dict:
+    """Get one named StatefulSet's rollout status and replica counts. Does not list other StatefulSets."""
+    obj=_get(apps,"read_namespaced_stateful_set",name,namespace)
+    if obj is None: return _not_found("StatefulSet",name,namespace)
+    s=obj.status
+    return {"kind":"StatefulSet","name":name,"namespace":namespace,"replicas":obj.spec.replicas,
+            "ready_replicas":s.ready_replicas or 0,"current_replicas":s.current_replicas or 0,
+            "updated_replicas":s.updated_replicas or 0,"conditions":[_out(x) for x in (s.conditions or [])]}
+
+@mcp.tool()
+def get_ds(name: str, namespace: str) -> dict:
+    """Get one named DaemonSet's rollout status and desired/current/ready counts."""
+    obj=_get(apps,"read_namespaced_daemon_set",name,namespace)
+    if obj is None: return _not_found("DaemonSet",name,namespace)
+    s=obj.status
+    return {"kind":"DaemonSet","name":name,"namespace":namespace,"desired":s.desired_number_scheduled,
+            "current":s.current_number_scheduled,"ready":s.number_ready,"updated":s.updated_number_scheduled}
+
+@mcp.tool()
+def get_svc(name: str, namespace: str) -> dict:
+    """Get one named Service and its type, cluster IP, ports and selectors."""
+    obj=_get(core,"read_namespaced_service",name,namespace)
+    if obj is None: return _not_found("Service",name,namespace)
+    return {"kind":"Service","name":name,"namespace":namespace,"type":obj.spec.type,
+            "cluster_ip":obj.spec.cluster_ip,"ports":[_out(p) for p in (obj.spec.ports or [])],
+            "selector":obj.spec.selector or {}}
+
+@mcp.tool()
+def get_pvc(name: str, namespace: str) -> dict:
+    """Get one named PersistentVolumeClaim and its binding and capacity status."""
+    obj=_get(core,"read_namespaced_persistent_volume_claim",name,namespace)
+    if obj is None: return _not_found("PersistentVolumeClaim",name,namespace)
+    return {"kind":"PersistentVolumeClaim","name":name,"namespace":namespace,"phase":obj.status.phase,
+            "storage_class":obj.spec.storage_class_name,"volume":obj.spec.volume_name,
+            "requested":obj.spec.resources.requests.get("storage") if obj.spec.resources and obj.spec.resources.requests else None,
+            "capacity":obj.status.capacity}
+
+@mcp.tool()
+def get_node(name: str) -> dict:
+    """Get one named Node's readiness, unschedulable state, capacity and allocatable resources."""
+    obj=_get(core,"read_node",name)
+    if obj is None: return _not_found("Node",name)
+    conditions=[{"type":c.type,"status":c.status,"reason":c.reason,"message":c.message} for c in (obj.status.conditions or [])]
+    return {"kind":"Node","name":name,"unschedulable":obj.spec.unschedulable,
+            "conditions":conditions,"capacity":obj.status.capacity,"allocatable":obj.status.allocatable}
+
+@mcp.tool()
+def list_storage_class() -> list[dict]:
+    """List StorageClasses only when no specific StorageClass identity is known or available."""
+    result=storage.list_storage_class()
+    return [{"name":x.metadata.name,"provisioner":x.provisioner,"default":any(a.key=="storageclass.kubernetes.io/is-default-class" and a.value=="true" for a in (x.metadata.annotations or {}).items()),
+             "reclaim_policy":x.reclaim_policy,"volume_binding_mode":x.volume_binding_mode} for x in result.items]
+
+@mcp.tool()
+def get_workload_pods(kind: str, name: str, namespace: str) -> dict:
+    """Find Pods owned by one named Deployment, StatefulSet, DaemonSet, or Job using Kubernetes owner references; returns only matching Pods with concise status."""
+    allowed={"Deployment","StatefulSet","DaemonSet","Job"}
+    if kind not in allowed: return {"ok":False,"error":f"kind must be one of {sorted(allowed)}"}
+    if kind=="Deployment":
+        parent=_get(apps,"read_namespaced_deployment",name,namespace)
+    elif kind=="StatefulSet":
+        parent=_get(apps,"read_namespaced_stateful_set",name,namespace)
+    elif kind=="DaemonSet":
+        parent=_get(apps,"read_namespaced_daemon_set",name,namespace)
+    else:
+        from kubernetes.client import BatchV1Api
+        parent=_get(BatchV1Api(api_client),"read_namespaced_job",name,namespace)
+    if parent is None: return _not_found(kind,name,namespace)
+    parent_uid=parent.metadata.uid
+    pods=core.list_namespaced_pod(namespace, limit=500).items
+    matches=[]
+    for pod in pods:
+        owners=pod.metadata.owner_references or []
+        if any(o.uid==parent_uid for o in owners):
+            st=pod.status
+            matches.append({"name":pod.metadata.name,"phase":st.phase,"node":pod.spec.node_name,
+                "containers":[{"name":c.name,"ready":c.ready,"restarts":c.restart_count,
+                               "state":_out(c.state),"last_state":_out(c.last_state)} for c in (st.container_statuses or [])]})
+    return {"workload":{"kind":kind,"name":name,"namespace":namespace},"pod_count":len(matches),"pods":matches}
+
+@mcp.tool()
+def get_pod_logs(name: str, namespace: str, container: str = "", tail_lines: int = 100, previous: bool = False) -> dict:
+    """Get logs for one specifically named Pod. Optionally select container, bounded tail lines (1-1000), or previous terminated container."""
+    if tail_lines < 1 or tail_lines > 1000: return {"ok":False,"error":"tail_lines must be between 1 and 1000"}
+    pod=_get(core,"read_namespaced_pod",name,namespace)
+    if pod is None: return _not_found("Pod",name,namespace)
+    kwargs={"name":name,"namespace":namespace,"tail_lines":tail_lines,"timestamps":True,"previous":previous}
+    if container: kwargs["container"]=container
+    try: logs=core.read_namespaced_pod_log(**kwargs)
+    except ApiException as exc: return {"ok":False,"error":f"Unable to fetch logs: {exc.reason}","status":exc.status}
+    return {"pod":name,"namespace":namespace,"container":container or "default-container","previous":previous,"logs":logs}
+
+@mcp.tool()
+def get_resource_events(kind: str, name: str, namespace: str) -> dict:
+    """Get recent Events for one named Kubernetes resource. Returns only events whose involvedObject matches the resource kind and name."""
+    try:
+        events=core.list_namespaced_event(namespace, field_selector=f"involvedObject.kind={kind},involvedObject.name={name}", limit=50)
+        return {"kind":kind,"name":name,"namespace":namespace,"events":[{"type":e.type,"reason":e.reason,"message":e.message,"count":e.count,"last_timestamp":str(e.last_timestamp or e.event_time or e.metadata.creation_timestamp)} for e in events.items]}
+    except ApiException as exc:
+        return {"ok":False,"error":f"Unable to fetch events: {exc.reason}","status":exc.status}
+
+@mcp.tool()
+def list_pod(namespace: str, label_selector: str = "", field_selector: str = "", limit: int = 50) -> dict:
+    """Discover Pods only when the Pod name is unknown. Namespace is required; use selectors to narrow results. Maximum 200 results."""
+    if not 1 <= limit <= 200: return {"ok":False,"error":"limit must be between 1 and 200"}
+    result=core.list_namespaced_pod(namespace, label_selector=label_selector or None, field_selector=field_selector or None, limit=limit)
+    return {"namespace":namespace,"pods":[{"name":p.metadata.name,"phase":p.status.phase,"node":p.spec.node_name,"owners":[{"kind":o.kind,"name":o.name} for o in (p.metadata.owner_references or [])]} for p in result.items],"continue":bool(result.metadata._continue)}
+
+@mcp.tool()
+def apply_manifest(manifest: str) -> dict:
+    """Validate and apply one or more Kubernetes YAML/JSON documents using server-side apply. This changes cluster state and requires user approval."""
+    import yaml
+    from kubernetes.dynamic.exceptions import ResourceNotFoundError
+    docs=[d for d in yaml.safe_load_all(manifest) if d]
+    if not docs: return {"ok":False,"error":"Manifest contains no Kubernetes resources"}
+    applied=[]
+    for doc in docs:
+        if not isinstance(doc,dict) or not doc.get("apiVersion") or not doc.get("kind") or not doc.get("metadata",{}).get("name"):
+            return {"ok":False,"error":"Every manifest document requires apiVersion, kind, and metadata.name"}
+    for doc in docs:
+        try:
+            resource=dynamic.resources.get(api_version=doc["apiVersion"],kind=doc["kind"])
+            namespace=doc.get("metadata",{}).get("namespace")
+            kwargs={"body":doc,"field_manager":"orchestrator-agent","force":False}
+            if resource.namespaced:
+                if not namespace: return {"ok":False,"error":f"{doc['kind']}/{doc['metadata']['name']} requires metadata.namespace"}
+                result=resource.server_side_apply(name=doc["metadata"]["name"],namespace=namespace,**kwargs)
+            else:
+                result=resource.server_side_apply(name=doc["metadata"]["name"],**kwargs)
+            applied.append({"kind":doc["kind"],"name":doc["metadata"]["name"],"namespace":namespace,"result":"applied"})
+        except Exception as exc:
+            return {"ok":False,"applied":applied,"failed":{"kind":doc.get("kind"),"name":doc.get("metadata",{}).get("name"),"error":f"{type(exc).__name__}: {exc}"}}
+    return {"ok":True,"applied":applied}
+
+if __name__ == "__main__":
+    mcp.run(transport="streamable-http")

@@ -1,0 +1,99 @@
+import json
+from typing import Awaitable, Callable
+from openai import AsyncOpenAI
+from app.config import settings
+from app.prompts import SYSTEM_PROMPT
+
+Approval = Callable[[str, dict, int], Awaitable[bool]]
+Progress = Callable[[dict], Awaitable[None]]
+
+class Agent:
+    def __init__(self):
+        self.client = AsyncOpenAI(api_key=settings.groq_api_key, base_url=settings.groq_base_url, timeout=90, max_retries=2)
+
+    async def run(self, request: str, mcp, history: list[dict] | None = None,
+                  approval: Approval | None = None, progress: Progress | None = None):
+        messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+        if history:
+            messages.extend(history[-settings.max_history_messages:])
+        messages.append({"role": "user", "content": request})
+        executions, step = [], 0
+
+        for _ in range(settings.max_tool_rounds):
+            response = await self.client.chat.completions.create(
+                model=settings.groq_model, messages=messages, tools=mcp.tools or None,
+                tool_choice="auto" if mcp.tools else "none",
+                temperature=settings.groq_temperature, max_tokens=settings.groq_max_tokens,
+            )
+            choice = response.choices[0]
+            message = choice.message
+            assistant_message = {"role": "assistant", "content": message.content or ""}
+            if message.tool_calls:
+                assistant_message["tool_calls"] = [{
+                    "id": call.id, "type": "function",
+                    "function": {"name": call.function.name, "arguments": call.function.arguments},
+                } for call in message.tool_calls]
+            messages.append(assistant_message)
+
+            if not message.tool_calls:
+                answer = message.content or "The model returned no final response."
+                if progress:
+                    await progress({"type": "final", "message": answer})
+                return answer, executions, messages
+
+            # Gather independent read-only tool requests in one batch. Mutations are
+            # processed individually so approval and dependencies remain explicit.
+            calls = []
+            for call in message.tool_calls:
+                try:
+                    args = json.loads(call.function.arguments or "{}")
+                    if not isinstance(args, dict):
+                        raise ValueError("Tool arguments must be a JSON object")
+                    calls.append((call, args, None))
+                except Exception as exc:
+                    calls.append((call, {}, str(exc)))
+
+            async def execute(call, args, parse_error):
+                nonlocal step
+                step += 1
+                name = call.function.name
+                if parse_error:
+                    result = json.dumps({"ok": False, "error": parse_error})
+                    success = False
+                else:
+                    # All state-changing tools require approval unless explicitly
+                    # marked read-only by the MCP tool's annotations.
+                    definition = next((t["function"] for t in mcp.tools if t["function"]["name"] == name), {})
+                    # MCP annotations are not part of OpenAI tool definitions; use
+                    # conservative name classification for the initial K8s server.
+                    read_only = name.startswith(("get_", "list_"))
+                    if not read_only and approval and not await approval(name, args, step):
+                        result = json.dumps({"ok": False, "rejected": True, "error": "User rejected this action"})
+                        executions.append({"tool": name, "arguments": args, "success": False, "result": result})
+                        return result
+                    if progress:
+                        await progress({"type": "tool_started", "tool": name, "arguments": args, "step": step})
+                    try:
+                        result = await mcp.call(name, args)
+                        success = '"ok": false' not in result.lower() and '"iserror": true' not in result.lower()
+                    except Exception as exc:
+                        result = json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}"})
+                        success = False
+                executions.append({"tool": name, "arguments": args, "success": success, "result": result})
+                if progress:
+                    await progress({"type": "tool_finished", "tool": name, "arguments": args, "step": step, "success": success, "result": result[:1800]})
+                return result
+
+            # Parallel only if all requested tools are read-only. Otherwise preserve order.
+            all_reads = all(call[0].function.name.startswith(("get_", "list_")) for call in calls)
+            if all_reads and len(calls) > 1:
+                import asyncio
+                results = await asyncio.gather(*(execute(*item) for item in calls))
+            else:
+                results = []
+                for item in calls:
+                    results.append(await execute(*item))
+            for (call, args, parse_error), result in zip(calls, results):
+                messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
+
+        return "Stopped because the tool-call round budget was reached. The requested outcome is not confirmed.", executions, messages

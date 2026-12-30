@@ -1,79 +1,23 @@
-# Kubernetes MCP Server Helm Chart
+# Kubernetes MCP Server v2
 
-This directory contains a Helm chart and the Python MCP server source used to build its container image.
+A focused MCP server for Kubernetes operations. Tool schemas are the public contract; Python implementation details stay inside this service.
 
-## Chart contents
+## Build and runtime
+- Build context: `build/mcp-servers/k8s`
+- Python 3.12
+- Kubernetes Python client and MCP Streamable HTTP
+- Listens on port 8000 at `/mcp`
+- Uses in-cluster service account when available; otherwise local kubeconfig.
 
-- `Chart.yaml` and `values.yaml` — chart metadata and configurable defaults
-- `templates/deployment.yaml` — MCP server Deployment
-- `templates/service.yaml` — ClusterIP Service
-- `templates/serviceaccount.yaml` — dedicated ServiceAccount
-- `templates/rbac.yaml` — namespace-scoped workload permissions and optional cluster-scoped readers
-- `k8s_mcp_server.py`, `requirements.txt`, `Dockerfile` — server application and image build
+## Initial tools
+- Targeted reads: `get_ns`, `get_pod`, `get_deploy`, `get_sts`, `get_ds`, `get_svc`, `get_pvc`, `get_node`
+- Discovery: `list_storage_class`, `list_pod` (namespace required and bounded)
+- Ownership-aware: `get_workload_pods`
+- Diagnostics: `get_pod_logs`, `get_resource_events`
+- Mutation: `apply_manifest`
 
-## Build the image
+## Tool selection convention
+Use `get_<resource>` when identity is known. Use `list_<resource>` only when identity is unknown and discovery is necessary. Keep results pinpoint and bounded. Workload pod discovery follows owner-reference UIDs, not pod-name guesses.
 
-Run from this directory:
-
-```bash
-docker build -t kubernetes-mcp-server:1.0.0 .
-```
-
-Push the image to a registry accessible by your Kubernetes cluster, then configure `image.repository` and `image.tag` in a values file.
-
-## Install the chart
-
-The release namespace is also the namespace in which the MCP server's workload Role is created.
-
-```bash
-helm lint .
-helm template k8s-mcp-server . --namespace middleware
-helm upgrade --install k8s-mcp-server . \
-  --namespace middleware --create-namespace \
-  --set image.repository=YOUR_REGISTRY/kubernetes-mcp-server \
-  --set image.tag=1.0.0
-```
-
-The MCP endpoint is exposed internally at:
-
-`http://k8s-mcp-server-kubernetes-mcp-server.middleware.svc:8000/mcp`
-
-If you override the release name or chart fullname, the Service DNS name changes accordingly.
-
-## Configuration
-
-Common overrides:
-
-```yaml
-replicaCount: 1
-image:
-  repository: YOUR_REGISTRY/kubernetes-mcp-server
-  tag: "1.0.0"
-service:
-  type: ClusterIP
-  port: 8000
-rbac:
-  create: true
-  storageClassReader: true
-  namespaceReader: false
-```
-
-Set `rbac.namespaceReader=true` only if the `list_namespaces` MCP tool is required. It grants cluster-wide read access to Namespace objects. StorageClass discovery is enabled by default through a separate read-only ClusterRole. Workload permissions remain scoped to the Helm release namespace.
-
-## Security notes
-
-- The chart creates a dedicated ServiceAccount and applies non-root, seccomp, read-only-root-filesystem, and dropped-capability settings by default.
-- The example RBAC allows reading pods and logs and patching selected workload/configuration resources in the release namespace. Review it carefully before enabling this server in a production cluster.
-- The MCP HTTP endpoint has no authentication or TLS configured. Keep it on a trusted private network; add an authenticated TLS-terminating gateway before exposing it externally.
-- `apply_manifest` is a general server-side apply tool. Kubernetes RBAC is the enforcement boundary for which resources the server can change.
-- The chart does not create a namespace when rendered; use `--create-namespace` during installation if needed.
-
-## MCP tools
-
-| Tool | Purpose |
-|---|---|
-| `list_namespaces` | List cluster namespaces (requires optional namespace reader RBAC) |
-| `list_pods` | List pods in a namespace |
-| `get_pod_logs` | Read recent pod logs |
-| `list_storage_classes` | List StorageClasses |
-| `apply_manifest` | Apply YAML with Kubernetes server-side apply |
+## Security
+The server uses Kubernetes RBAC. Grant only required permissions. `apply_manifest` is state-changing and the orchestrator requires approval before invoking it. Do not expose Secret values in tool results.
