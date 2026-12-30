@@ -1,4 +1,120 @@
-# Agentic AI Platform
+# Agentic AI Platform — v2 rebuild
+
+A clean rebuild of the Kubernetes operations agent, starting with only the **Orchestrator Agent** and **Kubernetes MCP Server**.
+
+> **Core principle:** LLM decides; orchestrator coordinates; MCP executes; Kubernetes provides facts.
+
+## Current development status
+
+- **Working branch:** `dev_v2`
+- **Baseline:** branched from `dev`; the existing implementation is reference material, not a requirement to preserve.
+- **Active scope:** Orchestrator Agent + Kubernetes MCP Server only.
+- **Temporarily disabled:** RAG and GitHub MCP Server. They are future integrations, not part of the first working milestone.
+- **README policy:** update this document whenever architecture, interfaces, decisions, implementation status, commands, configuration, or acceptance criteria change. Keep it accurate to the code on this branch.
+
+## v2 architecture decisions
+
+### Components and boundaries
+
+- **Orchestrator Agent:** receives user intent, discovers available MCP tools, identifies the minimum meaningful tasks, gathers relevant facts, creates and revises the execution plan, invokes tools, evaluates failures, and verifies outcomes.
+- **Kubernetes MCP Server:** owns Kubernetes API interactions, tool schemas, argument validation, resource ownership resolution, concise result formatting, and actionable errors.
+- **LLM:** chooses relevant tools and recovery actions based on the request and observed evidence. Do not encode fixed Kubernetes workflows or resource-specific recovery sequences in the orchestrator.
+- **Safety boundary:** the orchestrator enforces tool permissions, approval requirements, argument validation, execution budgets, and rejection handling. The LLM cannot bypass these controls.
+
+### Planning and execution lifecycle
+
+1. Understand the requested outcome and constraints.
+2. Split it into the minimum useful set of outcome-oriented tasks.
+3. Discover the relevant MCP capabilities and gather independent required context together, in one batch where practical.
+4. Build an execution plan from the gathered facts; do not plan from assumptions.
+5. Execute dependency-aware actions.
+6. On failure, provide the LLM with a compact, structured error and relevant state. Let the LLM select diagnostics or a recovery action, then revise the plan.
+7. Verify the requested outcome using targeted evidence before reporting completion.
+
+Do not impose a fixed command sequence, fixed troubleshooting playbook, or arbitrary small step ceiling. Use explicit safety, time, iteration, and token budgets to prevent runaway execution.
+
+### MCP tool design
+
+Prefer a small set of resource-oriented tools with one clear responsibility each. Do not create hundreds of near-duplicate tools, and do not create one giant tool with many nullable resource-name arguments.
+
+- Use explicit resource identity, such as `kind`, `name`, and `namespace`, where a shared operation genuinely applies to multiple resource kinds.
+- Keep fundamentally different operations separate (for example, resource inspection, logs, manifest apply, and deletion).
+- Required inputs must be required in the schema. Optional inputs must be truly optional. Define null/default behaviour deliberately; never rely on the LLM to guess argument combinations.
+- Tool descriptions must state purpose, scope, supported resource kinds, required/optional inputs, side effects, and output semantics.
+- Validate all inputs at the MCP boundary and return compact, structured, actionable errors.
+- Keep implementation logic, credentials, client code, and internal helpers inside the MCP server. The LLM receives only tool name, description, and input schema—not implementation code.
+
+### Kubernetes lookup convention
+
+**Prefer `get_<resource>` for targeted inspection. Use `list_<resource>` only when the requested resource identity is unknown and discovery is necessary.**
+
+Examples:
+
+- `get_ns(name="middleware")` checks only that namespace and returns a concise exists/does-not-exist result.
+- `get_sts(name="postgres", namespace="middleware")` inspects only that StatefulSet.
+- `get_deploy(name="nginx-deployment", namespace="middleware")` inspects only that Deployment.
+- `get_pod_logs(pod_name="postgres-0", namespace="middleware", ...)` retrieves logs for the named pod directly.
+- `list_storage_class()` is appropriate when no storage class is identified.
+- `get_workload_pods(kind="StatefulSet", name="postgres", namespace="middleware")` discovers only pods owned by that workload.
+
+Do not run blanket listings when the request names a resource. If the name is unknown, narrow discovery using known namespace, owner references, labels, or field selectors. Kubernetes ownership must be followed through owner references rather than guessed from pod names or labels alone.
+
+### Targeted diagnostics and concise responses
+
+- For a named workload, inspect that workload and its owned pods; do not list every pod in the namespace.
+- For a named pod, support direct status, logs, events, and diagnostic requests without forcing an unrelated deployment workflow.
+- Include the relevant generator/owner (Pod, ReplicaSet, StatefulSet, DaemonSet, Job, CronJob), readiness, container state, restart information, and only relevant events/log evidence.
+- Return pinpoint results. Example: `middleware namespace exists`, not a full namespace table.
+- Bound log tails, event counts, output size, and duplicate history. Preserve evidence required for safe diagnosis; fetch more detail only when needed.
+
+### Tool discovery and token discipline
+
+- Cache discovered MCP tool catalogs and schemas for the session/configuration lifetime, with a refresh mechanism.
+- Select and send only relevant tool definitions to each LLM call where practical. The model must be able to request additional relevant capabilities when the initial selection is insufficient.
+- Keep the system prompt generic across MCP servers; do not hard-code Kubernetes-only workflows into it.
+- Avoid duplicate tool results, repeated unchanged context, full cluster listings, oversized logs, and unnecessary model calls.
+- Measure actual prompt/tool/result token usage. Fewer tools alone does not guarantee fewer tokens.
+
+## First milestone and acceptance tests
+
+The first milestone is complete only when the Orchestrator Agent and Kubernetes MCP Server work together end-to-end. RAG and GitHub MCP remain disabled until this milestone is accepted.
+
+Minimum acceptance tests:
+
+1. Start the agent and connect through its WebSocket interface.
+2. Discover Kubernetes MCP tools and validate their schemas.
+3. Check a named namespace with `get_ns`, returning only its existence status.
+4. List StorageClasses when no specific class is known.
+5. Inspect a named Deployment and a named StatefulSet.
+6. Resolve pods owned by a StatefulSet and report their actual status.
+7. Fetch logs/events for a specifically named pod directly.
+8. Apply a simple Deployment and verify its readiness.
+9. Exercise a real failure; let the LLM choose a relevant diagnostic/recovery tool from the error evidence.
+10. Verify approval/rejection and ensure rejected actions cannot execute.
+11. Confirm responses and model context remain bounded and do not contain unrelated cluster data.
+
+## Future integrations (not enabled in the first milestone)
+
+- **RAG:** later provide grounded reference context. Retrieved content is evidence, not executable authority; it must not override tool schemas, live cluster state, or safety controls.
+- **GitHub MCP Server:** later provide repository and source-control capabilities. It must be discovered and selected only when relevant to a request.
+- Additional MCP servers should integrate through the same discovery, schema, planning, execution, approval, error, and result contracts. The orchestrator must not require a rewrite for each new server.
+
+## Development rules
+
+- Work on `dev_v2` unless explicitly instructed otherwise.
+- Keep this README updated in the same change whenever the documented contract or project status changes.
+- Make changes in coherent milestones; avoid speculative patch accumulation.
+- Add tests for tool schemas, optional/default/null arguments, MCP result/error handling, planning, approval, recovery, and targeted verification.
+- Do not claim tests, builds, image pushes, or cluster deployments passed unless they were actually run.
+- Preserve the `dev` branch; do not force-push, reset, or delete existing history as part of this rebuild without explicit instruction.
+
+---
+
+## Legacy implementation reference (inherited from `dev`)
+
+The sections below document the implementation that existed when `dev_v2` was branched. They are retained as historical reference only. They are **not** the v2 architecture contract. RAG, GitHub MCP Server, LangGraph workflow details, old tool behaviours, and old installation instructions must not be assumed to be enabled or retained in v2. Update or replace these sections as the clean implementation is built.
+
+---
 
 A Python-based Kubernetes operations agent built around:
 
