@@ -86,19 +86,20 @@ helm dependency build charts/rag/charts
 helm upgrade --install common charts/common --namespace ai --create-namespace
 ```
 
-Install the two MCP servers directly from their standalone charts; no umbrella chart or dependency build is required. Build and push their images before installation:
+Deploy both MCP servers through the local umbrella chart, following the same layout as the RAG platform. The child charts are maintained in this repository; no external chart repository is used:
 
 ```bash
-helm upgrade --install k8s-mcp-server charts/mcp-servers/mcp-server/k8s \\
-  --namespace ai --create-namespace \\
-  --set-string image.repository=ashishkumar256/kubernetes-mcp-server \\
-  --set-string image.tag=dev
+helm dependency build charts/mcp-servers
 
-helm upgrade --install github-mcp-server charts/mcp-servers/mcp-server/github \\
-  --namespace ai \\
-  --set-string image.tag=dev \\
-  --set-string credentials.githubToken="$GITHUB_TOKEN"
+helm upgrade --install mcp-servers charts/mcp-servers \
+  --namespace ai --create-namespace \
+  --set-string kubernetes-mcp-server.image.repository=ashishkumar256/kubernetes-mcp-server \
+  --set-string kubernetes-mcp-server.image.tag=dev \
+  --set-string github-mcp-server.image.tag=dev \
+  --set-string github-mcp-server.credentials.githubToken="$GITHUB_TOKEN"
 ```
+
+Each child chart can also be installed independently from `charts/mcp-servers/charts/kubernetes-mcp-server` or `charts/mcp-servers/charts/github-mcp-server`.
 
 Install RAG using the credential values documented in its charts. Build and push the Python Agent image before enabling the AI Agent chart:
 
