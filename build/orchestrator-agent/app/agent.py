@@ -67,10 +67,18 @@ class Agent:
                     # MCP annotations are not part of OpenAI tool definitions; use
                     # conservative name classification for the initial K8s server.
                     read_only = name.startswith(("get_", "list_"))
-                    if not read_only and approval and not await approval(name, args, step):
-                        result = json.dumps({"ok": False, "rejected": True, "error": "User rejected this action"})
-                        executions.append({"tool": name, "arguments": args, "success": False, "result": result})
-                        return result
+                    if not read_only:
+                        if approval is None:
+                            result=json.dumps({"ok":False,"not_executed":True,
+                                "error":"This state-changing operation requires interactive approval. Use the WebSocket endpoint."})
+                            executions.append({"tool":name,"arguments":args,"success":False,
+                                "status":"not_executed","result":result})
+                            return result
+                        if not await approval(name,args,step):
+                            result=json.dumps({"ok":False,"rejected":True,"error":"User rejected this action"})
+                            executions.append({"tool":name,"arguments":args,"success":False,
+                                "status":"rejected","result":result})
+                            return result
                     if progress:
                         await progress({"type": "tool_started", "tool": name, "arguments": args, "step": step})
                     try:

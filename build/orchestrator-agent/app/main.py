@@ -33,7 +33,8 @@ async def run(request: RunRequest):
     try:
         async with MCPConnection() as mcp:
             answer, executions, _ = await agent.run(request.message, mcp)
-        return {"status": "completed" if all(x["success"] for x in executions) else "incomplete",
+        incomplete=answer.startswith("Stopped because") or any(not x["success"] for x in executions)
+        return {"status": "incomplete" if incomplete else "completed",
                 "answer": answer, "tool_executions": executions}
     except Exception as exc:
         logger.exception("Agent request failed")
@@ -116,7 +117,8 @@ async def chat(ws: WebSocket):
                 history = (history + [{"role":"user","content":request},
                                        {"role":"assistant","content":answer}])[-settings.max_history_messages:]
                 failed = sum(1 for item in executions if not item["success"])
-                await ws.send_text(f"[Final: Request processing completed; {failed} action(s) failed or were rejected.]")
+                status="incomplete" if answer.startswith("Stopped because") or failed else "completed"
+                await ws.send_text(f"[Final: {status}; {failed} action(s) failed, were rejected, or were deferred.]")
             except WebSocketDisconnect:
                 task.cancel()
                 raise
