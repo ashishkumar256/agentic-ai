@@ -51,11 +51,7 @@ async def websocket_chat(websocket: WebSocket):
 
     conversation: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT}]
 
-    approval_pending = False
-
     async def request_approval(qualified_tool: str, safe_arguments: dict, step: int) -> bool:
-        nonlocal approval_pending
-        approval_pending = True
         await websocket.send_text(f"[Action: {step}] Review the requested {qualified_tool} operation.")
         await websocket.send_text(
             "[Tool: " + qualified_tool + ", Arguments: "
@@ -63,18 +59,15 @@ async def websocket_chat(websocket: WebSocket):
         )
         await websocket.send_text("Approve this action? [y/n]:")
 
-        try:
-            while True:
-                response = (await websocket.receive_text()).strip().lower()
-                if response in {"y", "yes"}:
-                    await websocket.send_text("[Status] Approval received. Executing the requested MCP tool...")
-                    return True
-                if response in {"n", "no"}:
-                    await websocket.send_text("[Status] Rejection received. The MCP tool will not be executed.")
-                    return False
-                await websocket.send_text("Please reply with y or n.")
-        finally:
-            approval_pending = False
+        while True:
+            response = (await websocket.receive_text()).strip().lower()
+            if response in {"y", "yes"}:
+                await websocket.send_text("[Status] Approval received. Executing the requested MCP tool...")
+                return True
+            if response in {"n", "no"}:
+                await websocket.send_text("[Status] Rejection received. The MCP tool will not be executed.")
+                return False
+            await websocket.send_text("Please reply with y or n.")
 
     async def send_progress(event: dict) -> None:
         event_type = event.get("type")
@@ -134,7 +127,7 @@ async def websocket_chat(websocket: WebSocket):
                     progress_handler=send_progress,
                 )
                 failed = [execution for execution in executions if not execution.success]
-                if failed:
+                if failed or answer.startswith("Stopped because"):
                     await websocket.send_text(
                         f"[Final: Request completed with {len(failed)} action(s) not executed or failed. "
                         "Review the tool results before considering the request complete.]"
