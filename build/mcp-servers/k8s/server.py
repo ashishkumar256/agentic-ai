@@ -170,7 +170,10 @@ def get_pod_logs(name: str, namespace: str, container: str = "", tail_lines: int
     if container: kwargs["container"]=container
     try: logs=core.read_namespaced_pod_log(**kwargs)
     except ApiException as exc: return {"ok":False,"error":f"Unable to fetch logs: {exc.reason}","status":exc.status}
-    return {"pod":name,"namespace":namespace,"container":container or "default-container","previous":previous,"logs":logs}
+    max_chars=12000
+    truncated=len(logs)>max_chars
+    if truncated: logs=logs[-max_chars:]
+    return {"pod":name,"namespace":namespace,"container":container or "default-container","previous":previous,"truncated":truncated,"logs":logs}
 
 @mcp.tool()
 def get_resource_events(kind: str, name: str, namespace: str) -> dict:

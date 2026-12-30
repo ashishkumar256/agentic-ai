@@ -35,7 +35,7 @@ Targeted reads include `get_ns`, `get_pod`, `get_deploy`, `get_sts`, `get_ds`, `
 - The workload-pod resolver handles direct ownership for StatefulSet, DaemonSet and Job, and Deployment → ReplicaSet → Pod ownership. It scopes Kubernetes API reads to the requested namespace and returns only matching pods.
 - The current planner behaviour is prompt-guided through tool calls: it batches parallel read-only calls emitted in one model response, then uses returned evidence for subsequent planning. A separate typed task-plan artifact and full dependency graph remain future work before claiming the planner acceptance criteria are complete.
 
-## Baseline audit (2026-12-31)
+## Historical pre-rebuild audit (2026-12-31; superseded by the clean v2 source rebuild below)
 
 The initial `dev_v2` source audit found the following inherited implementation details:
 

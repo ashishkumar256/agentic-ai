@@ -86,21 +86,6 @@ async def chat(ws: WebSocket):
                     return await agent.run(request, mcp, history, approve, progress)
 
             task = asyncio.create_task(execute_turn())
-            try:
-                while not task.done():
-                    incoming = await asyncio.wait_for(
-                        asyncio.gather(task, asyncio.create_task(ws.receive_text())),
-                        timeout=None
-                    )
-                    # gather returns when both finish; this is not suitable for
-                    # a long-running agent, so the normal receive path is below.
-                    break
-            except asyncio.TimeoutError:
-                pass
-            except WebSocketDisconnect:
-                task.cancel()
-                raise
-
             # Keep the socket reader active while the agent is awaiting approval.
             # The agent task and reader are coordinated through the pending Future.
             reader = None
