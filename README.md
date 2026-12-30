@@ -73,6 +73,19 @@ There is intentionally no fixed iteration ceiling. The workflow continues throug
 
 The workflow enforces the approval-rejection stop programmatically. The other completion and blocker decisions are guided by the agent instructions and the model's assessment of tool results; they are not independent guarantees that the model will always recognize every condition correctly. This is an unbounded workflow, not a guarantee of progress: a model may repeatedly request ineffective actions. Monitor long-running sessions and disconnect them if necessary. Always review the execution trace and verify the relevant resource and application health before treating an operational task as complete.
 
+## Kubernetes diagnostic evidence
+
+For Pod-focused investigations, the agent is instructed to request Pod-specific events and related-resource events in the same initial tool-call batch. The workflow executes independent observational MCP calls concurrently; approval-gated operations keep their existing approval flow.
+
+- `get_pod_events` returns events for the exact Pod.
+- `get_pod_related_events` follows controller owner references (for example Pod → ReplicaSet → Deployment or Pod → Job → CronJob) and collects events for directly referenced PVCs and the assigned Node.
+- `get_pod_logs` scans a bounded recent log tail and returns only diagnostic matches (errors, warnings, exceptions, common failure signals) plus adjacent context. Output line count, line length, and total response size are bounded. No matches do not prove health.
+- `get_resource_events` supports further event investigation by exact resource kind/name and optional namespace.
+
+These are starting preferences, not a fixed troubleshooting playbook. The LLM remains free to request logs, broader events, or other resource diagnostics whenever the task or evidence warrants them.
+
+The MCP client prefers `structuredContent` when available instead of appending both structured and text representations of the same tool result, avoiding duplicate payloads in the LLM context.
+
 ## Local NodePort allocation
 
 | Stack | Service | NodePort |
