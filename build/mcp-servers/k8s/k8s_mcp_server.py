@@ -379,7 +379,7 @@ def list_storage_classes() -> list[dict]:
 
 @mcp.tool()
 def apply_manifest(manifest: str, namespace: str = "default") -> list[str]:
-    """Apply YAML resources using Kubernetes server-side apply."""
+    """Apply complete Kubernetes resources using server-side apply. StatefulSet updates must include serviceName, selector labels, matching pod-template labels, and named containers with images; do not submit partial StatefulSet manifests."""
     documents = [doc for doc in yaml.safe_load_all(manifest) if doc]
     if not documents:
         raise ValueError("No Kubernetes resources found in the supplied YAML")
@@ -394,6 +394,37 @@ def apply_manifest(manifest: str, namespace: str = "default") -> list[str]:
         name = metadata.get("name")
         if not api_version or not kind or not name:
             raise ValueError("Every resource must include apiVersion, kind and metadata.name")
+
+        # StatefulSets have important required and immutable fields. A partial
+        # server-side apply can relinquish fields previously owned by this
+        # field manager and cause an unsafe or invalid update. Require a
+        # complete workload identity before sending the request to Kubernetes.
+        if kind == "StatefulSet":
+            spec = body.get("spec") or {}
+            selector = (spec.get("selector") or {}).get("matchLabels") or {}
+            template = spec.get("template") or {}
+            template_metadata = template.get("metadata") or {}
+            template_labels = template_metadata.get("labels") or {}
+            pod_spec = template.get("spec") or {}
+            containers = pod_spec.get("containers") or []
+            if not spec.get("serviceName"):
+                raise ValueError(
+                    f"StatefulSet/{name} requires spec.serviceName; submit the complete StatefulSet manifest."
+                )
+            if not selector:
+                raise ValueError(
+                    f"StatefulSet/{name} requires spec.selector.matchLabels; partial StatefulSet updates are rejected."
+                )
+            if not template_labels or any(
+                template_labels.get(key) != value for key, value in selector.items()
+            ):
+                raise ValueError(
+                    f"StatefulSet/{name} template labels must satisfy spec.selector.matchLabels."
+                )
+            if not containers or any(not item.get("name") or not item.get("image") for item in containers):
+                raise ValueError(
+                    f"StatefulSet/{name} requires named containers with images; submit the complete pod template."
+                )
 
         resource = dynamic_client.resources.get(api_version=api_version, kind=kind)
         if resource.namespaced:
