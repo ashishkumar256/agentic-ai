@@ -16,7 +16,11 @@ def test_nullable_optional_value_is_preserved():
     schema={"type":"object","properties":{"value":{"type":["string","null"]}}}
     assert normalize_arguments(schema,{"value":None}) == {"value":None}
 
-def test_tool_result_truncation_keeps_valid_json():
+def test_tool_result_truncation_keeps_valid_json_and_respects_budget():
     import json
-    payload={"truncated":True,"original_chars":9000,"preview":"x"*100}
-    assert json.loads(json.dumps(payload))["truncated"] is True
+    from app.mcp_client import bounded_json
+    result=bounded_json({"logs":"x"*5000},1000)
+    parsed=json.loads(result)
+    assert parsed["truncated"] is True
+    assert parsed["original_chars"] > 1000
+    assert len(result) <= 1000

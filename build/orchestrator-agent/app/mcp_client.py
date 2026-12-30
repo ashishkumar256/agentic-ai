@@ -2,7 +2,7 @@ import copy
 import json
 from contextlib import AsyncExitStack
 from typing import Any
-from jsonschema import Draft202012Validator, ValidationError, SchemaError
+from jsonschema import Draft202012Validator, SchemaError
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 from app.config import settings
@@ -46,6 +46,15 @@ def _groq_schema(schema: dict) -> dict:
                 clean(child)
     clean(result)
     return result
+
+def bounded_json(payload: Any, limit: int) -> str:
+    rendered=json.dumps(payload,ensure_ascii=False,default=str)
+    if len(rendered)<=limit:
+        return rendered
+    if limit<256:
+        raise ValueError("Tool result character budget must be at least 256")
+    return json.dumps({"truncated":True,"original_chars":len(rendered),
+                       "preview":rendered[:limit//4]},ensure_ascii=False)
 
 class MCPConnection:
     def __init__(self):
@@ -94,13 +103,6 @@ class MCPConnection:
         payload=structured if structured is not None else [
             getattr(item,"text",str(item)) for item in result.content
         ]
-        rendered=json.dumps(payload,ensure_ascii=False,default=str)
         if getattr(result,"isError",False):
-            return json.dumps({"ok":False,"error":rendered},ensure_ascii=False)
-        limit=settings.max_tool_result_chars
-        if len(rendered) <= limit:
-            return rendered
-        # Keep the tool message valid JSON while signaling that more targeted
-        # diagnostics may be needed instead of cutting JSON mid-document.
-        return json.dumps({"truncated":True,"original_chars":len(rendered),
-                           "preview":rendered[:max(128,limit//3)]},ensure_ascii=False)
+            return bounded_json({"ok":False,"error":payload},settings.max_tool_result_chars)
+        return bounded_json(payload,settings.max_tool_result_chars)
