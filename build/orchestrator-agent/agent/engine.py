@@ -202,29 +202,82 @@ class AgentEngine:
         approval_rejected = False
         tool_calls = state.get("last_tool_calls", [])
 
+        # Independent observational tools in one model response can execute
+        # concurrently. Approval-gated operations retain the existing ordered
+        # approval/execution path below.
+        parallel_results: dict[str, Any] = {}
+        parallel_arguments: dict[str, dict[str, Any]] = {}
+        parallel_previews: dict[str, dict[str, Any]] = {}
+        parallel_steps: dict[str, int] = {}
+        if len(tool_calls) > 1:
+            parsed_calls = []
+            can_parallelize = True
+            for call in tool_calls:
+                _, separator, tool_name = call["name"].partition("__")
+                try:
+                    parsed = json.loads(call["arguments"] or "{}")
+                except (TypeError, json.JSONDecodeError):
+                    can_parallelize = False
+                    break
+                if not separator or tool_name not in AUTO_APPROVE_TOOLS or not isinstance(parsed, dict):
+                    can_parallelize = False
+                    break
+                parsed_calls.append((call, tool_name, parsed))
+            if can_parallelize:
+                async def invoke_read_tool(call, tool_name, arguments, step):
+                    server_name = call["name"].partition("__")[0]
+                    preview_args = approval_preview(tool_name, arguments)
+                    await self._emit(state, {
+                        "type": "step_started", "step": step,
+                        "server": server_name, "tool": tool_name,
+                        "arguments": preview_args,
+                    })
+                    await self._emit(state, {
+                        "type": "status", "message": f"Executing {tool_name}..."
+                    })
+                    return await self.mcp.call_tool(sessions, call["name"], arguments)
+
+                invocations = []
+                for call, tool_name, arguments in parsed_calls:
+                    step_number += 1
+                    parallel_arguments[call["id"]] = arguments
+                    parallel_previews[call["id"]] = approval_preview(tool_name, arguments)
+                    parallel_steps[call["id"]] = step_number
+                    invocations.append(invoke_read_tool(call, tool_name, arguments, step_number))
+                results = await asyncio.gather(*invocations, return_exceptions=True)
+                parallel_results = {
+                    call["id"]: result
+                    for (call, _, _), result in zip(parsed_calls, results)
+                }
+
         for call_index, call in enumerate(tool_calls):
             name = call["name"]
             server, separator, tool_name = name.partition("__")
             arguments: dict[str, Any] = {}
             result_text = ""
-            step_number += 1
-            preview: dict[str, Any] = {}
+            if call["id"] in parallel_previews:
+                arguments = parallel_arguments[call["id"]]
+                preview = parallel_previews[call["id"]]
+                step_number = parallel_steps[call["id"]]
+            else:
+                step_number += 1
+                preview: dict[str, Any] = {}
 
             try:
                 if not separator:
                     raise ValueError(f"Invalid MCP tool name: {name}")
-                arguments = json.loads(call["arguments"] or "{}")
-                if not isinstance(arguments, dict):
-                    raise ValueError("MCP tool arguments must be a JSON object")
-                preview = approval_preview(tool_name, arguments)
-
-                await self._emit(state, {
-                    "type": "step_started",
-                    "step": step_number,
-                    "server": server,
-                    "tool": tool_name,
-                    "arguments": preview,
-                })
+                if call["id"] not in parallel_previews:
+                    arguments = json.loads(call["arguments"] or "{}")
+                    if not isinstance(arguments, dict):
+                        raise ValueError("MCP tool arguments must be a JSON object")
+                    preview = approval_preview(tool_name, arguments)
+                    await self._emit(state, {
+                        "type": "step_started",
+                        "step": step_number,
+                        "server": server,
+                        "tool": tool_name,
+                        "arguments": preview,
+                    })
 
                 approved = True
                 if tool_name not in AUTO_APPROVE_TOOLS:
@@ -258,10 +311,15 @@ class AgentEngine:
                     })
                     tool_content = result_text
                 else:
-                    await self._emit(state, {
-                        "type": "status", "message": f"Executing {tool_name}..."
-                    })
-                    result = await self.mcp.call_tool(sessions, name, arguments)
+                    if call["id"] in parallel_results:
+                        result = parallel_results[call["id"]]
+                        if isinstance(result, BaseException):
+                            raise result
+                    else:
+                        await self._emit(state, {
+                            "type": "status", "message": f"Executing {tool_name}..."
+                        })
+                        result = await self.mcp.call_tool(sessions, name, arguments)
                     safe_result = (
                         "[REDACTED: output from a Secret-related MCP tool]"
                         if "secret" in name.lower()
