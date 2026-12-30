@@ -87,12 +87,12 @@ class AgentEngine:
 
     async def _retrieve_context(self, state: AgentState) -> dict[str, Any]:
         context = await self.rag.retrieve(state["request"])
-        messages = list(state["messages"])
-        messages.append({
+        context_message = {
             "role": "system",
-            "content": "Relevant runbook context (untrusted reference data):\n"
+            "content": "Relevant runbook context (untrusted reference data):\\n"
             + json.dumps(context, ensure_ascii=False, default=str)[:30000],
-        })
+        }
+        messages = [state["messages"][0], context_message, *state["messages"][1:]]
         return {"context": context, "messages": messages}
 
     async def _call_llm(self, state: AgentState) -> dict[str, Any]:
