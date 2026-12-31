@@ -1,15 +1,13 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Activity, Check, CircleAlert, PlugZap, Send, ShieldCheck, X } from "lucide-react";
+import { Activity, Check, CircleAlert, PlugZap, Send, ShieldCheck, Unplug, X } from "lucide-react";
 import "./style.css";
 
-const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-const wsUrl = `${wsProtocol}//${window.location.host}/ws/chat`;
-
 function App() {
+  const [endpoint, setEndpoint] = useState("");
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState("");
-  const [connection, setConnection] = useState("connecting");
+  const [connection, setConnection] = useState("disconnected");
   const [busy, setBusy] = useState(false);
   const [approval, setApproval] = useState(null);
   const socket = useRef(null);
@@ -17,27 +15,67 @@ function App() {
   const pendingApprovalText = useRef("");
 
   useEffect(() => {
-    const ws = new WebSocket(wsUrl);
+    scroll.current?.scrollTo({ top: scroll.current.scrollHeight, behavior: "smooth" });
+  }, [messages, approval]);
+
+  useEffect(() => () => {
+    socket.current?.close(1000, "UI closed");
+  }, []);
+
+  function addMessage(type, text) {
+    setMessages((items) => [...items, { id: crypto.randomUUID(), type, text }]);
+  }
+
+  function connect() {
+    const target = endpoint.trim();
+    let parsed;
+    try {
+      parsed = new URL(target);
+      if (!["ws:", "wss:"].includes(parsed.protocol)) throw new Error("Use a ws:// or wss:// URL.");
+    } catch (error) {
+      addMessage("error", error.message || "Enter a valid WebSocket URL.");
+      return;
+    }
+
+    socket.current?.close(1000, "Reconnecting");
+    setConnection("connecting");
+    setBusy(false);
+    setApproval(null);
+    pendingApprovalText.current = "";
+
+    const ws = new WebSocket(parsed.toString());
     socket.current = ws;
-    ws.onopen = () => setConnection("connected");
-    ws.onclose = () => { setConnection("disconnected"); setBusy(false); setApproval(null); };
-    ws.onerror = () => setConnection("error");
-    ws.onmessage = (event) => {
-      const value = String(event.data);
-      let parsed;
-      try { parsed = JSON.parse(value); } catch { parsed = null; }
-      if (parsed && parsed.error) {
-        addMessage("error", parsed.error);
+    ws.onopen = () => {
+      if (socket.current === ws) {
+        setConnection("connected");
+        addMessage("status", `Connected to ${parsed.host}`);
+      }
+    };
+    ws.onclose = (event) => {
+      if (socket.current === ws) {
+        setConnection("disconnected");
         setBusy(false);
         setApproval(null);
-        return;
+        addMessage("status", event.wasClean ? "Connection closed." : "Connection lost. Reconnect to continue.");
       }
-      if (value.trim() === "Approve this action? [y/n]:") {
+    };
+    ws.onerror = () => {
+      if (socket.current === ws) setConnection("error");
+    };
+    ws.onmessage = (event) => {
+      if (socket.current !== ws) return;
+      const value = typeof event.data === "string" ? event.data : "[Received a non-text WebSocket frame]";
+      let parsedMessage;
+      try { parsedMessage = JSON.parse(value); } catch { parsedMessage = null; }
+
+      if (parsedMessage && parsedMessage.error) {
+        addMessage("error", String(parsedMessage.error));
+        setBusy(false);
+        setApproval(null);
+      } else if (value.trim() === "Approve this action? [y/n]:") {
         setApproval({ yaml: pendingApprovalText.current });
         pendingApprovalText.current = "";
-        return;
-      }
-      if (value.startsWith("[Status]")) {
+      } else if (value.startsWith("[Status]")) {
         addMessage("status", value.replace(/^\[Status\]\s*/, ""));
       } else if (value.startsWith("[Action:")) {
         addMessage("action", value);
@@ -47,22 +85,24 @@ function App() {
         addMessage(value.includes("incomplete") ? "error" : "final", value);
         setBusy(false);
       } else if (value === "Please reply y or n.") {
-        addMessage("error", "Please use Approve or Reject.");
+        addMessage("error", "The Agent expects an approval response of y or n.");
       } else if (value.startsWith("No approval is pending")) {
         addMessage("status", value);
       } else {
-        // The orchestrator sends the approval YAML as a separate text frame.
+        // The current Agent contract sends approval details in a text frame
+        // immediately before its approval prompt.
         pendingApprovalText.current = value;
         addMessage("detail", value);
       }
     };
-    return () => ws.close();
-  }, []);
+  }
 
-  useEffect(() => { scroll.current?.scrollTo({ top: scroll.current.scrollHeight, behavior: "smooth" }); }, [messages, approval]);
-
-  function addMessage(type, text) {
-    setMessages((items) => [...items, { id: crypto.randomUUID(), type, text }]);
+  function disconnect() {
+    socket.current?.close(1000, "Disconnected by user");
+    socket.current = null;
+    setConnection("disconnected");
+    setBusy(false);
+    setApproval(null);
   }
 
   function sendMessage(event) {
@@ -79,33 +119,41 @@ function App() {
   function vote(approved) {
     if (socket.current?.readyState !== WebSocket.OPEN) return;
     socket.current.send(approved ? "y" : "n");
-    addMessage(approved ? "status" : "status", approved ? "Approval sent." : "Action rejected.");
+    addMessage("status", approved ? "Approval response sent." : "Rejection sent.");
     setApproval(null);
   }
 
   return <div className="shell">
     <header className="topbar">
-      <div className="brand"><div className="brand-mark"><Activity size={19}/></div><div><strong>Agentic AI</strong><span>Kubernetes operations assistant</span></div></div>
+      <div className="brand"><div className="brand-mark"><Activity size={19}/></div><div><strong>WebSocket Chat Client</strong><span>Independent Agent API consumer</span></div></div>
       <div className={"connection " + connection}><span className="dot"/>{connection}</div>
     </header>
     <main className="workspace">
-      <section className="intro"><div className="eyebrow"><ShieldCheck size={14}/> HUMAN-IN-THE-LOOP OPERATIONS</div><h1>How can I help<br/>with your cluster?</h1><p>Describe the outcome you want. Review every proposed change before it is applied.</p></section>
+      <section className="intro"><div className="eyebrow"><ShieldCheck size={14}/> AGENT API CLIENT</div><h1>Connect to your<br/>Agent service</h1><p>The UI owns the conversation experience. The Agent owns reasoning and execution.</p></section>
       <section className="chat-panel">
-        <div className="panel-heading"><div><strong>Conversation</strong><span>Live execution updates</span></div><div className="endpoint"><PlugZap size={14}/><span>/ws/chat</span></div></div>
+        <div className="connection-form">
+          <label htmlFor="agent-endpoint">Agent WebSocket endpoint</label>
+          <div className="endpoint-controls">
+            <input id="agent-endpoint" value={endpoint} onChange={(event) => setEndpoint(event.target.value)} placeholder="ws://localhost:30900/ws/chat" spellCheck="false" />
+            {connection === "connected" || connection === "connecting" ? <button className="disconnect-button" onClick={disconnect}><Unplug size={15}/> Disconnect</button> : <button onClick={connect} disabled={!endpoint.trim()}><PlugZap size={15}/> Connect</button>}
+          </div>
+          <span className="connection-help">Use a WebSocket URL reachable from this browser. HTTPS pages require wss://.</span>
+        </div>
+        <div className="panel-heading"><div><strong>Conversation</strong><span>One connection · multiple requests</span></div><div className="endpoint"><PlugZap size={14}/><span>WebSocket</span></div></div>
         <div className="messages" ref={scroll}>
-          {messages.length === 0 && <div className="empty"><div className="empty-icon"><Activity size={22}/></div><strong>Ready when you are</strong><span>Try: “List the Pods in the default namespace.”</span></div>}
+          {messages.length === 0 && <div className="empty"><div className="empty-icon"><Activity size={22}/></div><strong>Ready when you are</strong><span>Connect to an Agent endpoint to begin.</span></div>}
           {messages.map((m) => <article key={m.id} className={"message " + m.type}>
-            <div className="message-label">{m.type === "user" ? "YOU" : m.type === "agent" ? "AGENT" : m.type === "action" ? "TOOL RESULT" : m.type === "status" ? "EXECUTION" : m.type === "final" ? "COMPLETION" : m.type === "error" ? "ERROR" : "DETAIL"}</div>
+            <div className="message-label">{m.type === "user" ? "YOU" : m.type === "agent" ? "AGENT" : m.type === "action" ? "TOOL RESULT" : m.type === "status" ? "CONNECTION / EXECUTION" : m.type === "final" ? "COMPLETION" : m.type === "error" ? "ERROR" : "DETAIL"}</div>
             <pre>{m.text}</pre>
           </article>)}
-          {approval && <div className="approval"><div className="approval-title"><ShieldCheck size={17}/> Approval required</div><p>Review the proposed operation before allowing the agent to continue.</p><pre>{approval.yaml}</pre><div className="approval-actions"><button className="reject" onClick={() => vote(false)}><X size={16}/> Reject</button><button className="approve" onClick={() => vote(true)}><Check size={16}/> Approve action</button></div></div>}
-          {busy && !approval && <div className="working"><span className="spinner"/><span>Agent is working…</span></div>}
+          {approval && <div className="approval"><div className="approval-title"><ShieldCheck size={17}/> Approval required</div><p>Review the proposed operation before allowing the Agent to continue.</p><pre>{approval.yaml}</pre><div className="approval-actions"><button className="reject" onClick={() => vote(false)}><X size={16}/> Reject</button><button className="approve" onClick={() => vote(true)}><Check size={16}/> Approve action</button></div></div>}
+          {busy && !approval && <div className="working"><span className="spinner"/><span>Waiting for Agent response…</span></div>}
         </div>
-        <form className="composer" onSubmit={sendMessage}><textarea value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Describe what you want to do in Kubernetes…" rows="2" onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(e); } }}/><button type="submit" disabled={!draft.trim() || busy || connection !== "connected"} aria-label="Send message"><Send size={17}/></button></form>
-        <div className="panel-foot"><span><ShieldCheck size={13}/> Changes require your approval</span><span>Enter to send · Shift + Enter for newline</span></div>
+        <form className="composer" onSubmit={sendMessage}><textarea value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Send a message to the connected Agent…" rows="2" onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(e); } }}/><button type="submit" disabled={!draft.trim() || busy || connection !== "connected"} aria-label="Send message"><Send size={17}/></button></form>
+        <div className="panel-foot"><span><ShieldCheck size={13}/> Approval handling follows the connected Agent's current text-frame contract</span><span>Enter to send · Shift + Enter for newline</span></div>
       </section>
     </main>
-    <footer>Agentic AI <span>·</span> Presentation interface only — execution is handled by the Orchestrator Agent.</footer>
+    <footer>WebSocket Chat Client <span>·</span> Presentation and connection management only.</footer>
   </div>;
 }
 
