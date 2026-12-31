@@ -23,6 +23,18 @@ function formatActionFrame(frame) {
   }
 }
 
+function formatApprovalPayload(payload) {
+  const args = payload.arguments && typeof payload.arguments === "object" ? payload.arguments : {};
+  const manifest = typeof args.manifest === "string" ? args.manifest : null;
+  const heading = "Step: " + payload.step + " · Tool: " + payload.tool;
+  if (manifest !== null) {
+    return heading + "\nArguments:\nmanifest:\n" +
+      manifest.replace(/\\r\\n/g, "\n").replace(/\\r/g, "\n")
+        .split("\n").map((line) => "  " + line).join("\n");
+  }
+  return heading + "\nArguments:\n" + JSON.stringify(args, null, 2);
+}
+
 function formatApprovalDetail(frame) {
   const header = frame.match(/^step:\s*(\d+)\s+tool:\s*([^\s]+)\s+arguments:\s*/i);
   if (!header || !/apply_manifest/i.test(header[2])) return frame;
@@ -133,6 +145,10 @@ function App() {
         addMessage("error", String(parsedMessage.error));
         setBusy(false);
         setApproval(null);
+      } else if (parsedMessage && parsedMessage.type === "approval_required") {
+        const formattedDetail = formatApprovalPayload(parsedMessage);
+        pendingApprovalText.current = formattedDetail;
+        addMessage("detail", formattedDetail);
       } else if (value.trim() === "Approve this action? [y/n]:") {
         setApproval({ yaml: pendingApprovalText.current });
         pendingApprovalText.current = "";
