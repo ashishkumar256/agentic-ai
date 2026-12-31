@@ -22,8 +22,19 @@ function App() {
     socket.current?.close(1000, "UI closed");
   }, []);
 
+  function createMessageId() {
+    if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+    if (globalThis.crypto?.getRandomValues) {
+      const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+      bytes[6] = (bytes[6] & 0x0f) | 0x40;
+      bytes[8] = (bytes[8] & 0x3f) | 0x80;
+      return [...bytes].map((byte, index) => `${[4, 6, 8, 10].includes(index) ? "-" : ""}${byte.toString(16).padStart(2, "0")}`).join("");
+    }
+    return `message-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  }
+
   function addMessage(type, text) {
-    setMessages((items) => [...items, { id: crypto.randomUUID(), type, text }]);
+    setMessages((items) => [...items, { id: createMessageId(), type, text }]);
   }
 
   function connect() {
