@@ -57,7 +57,7 @@ function App() {
       bytes[8] = (bytes[8] & 0x3f) | 0x80;
       return [...bytes].map((byte, index) => `${[4, 6, 8, 10].includes(index) ? "-" : ""}${byte.toString(16).padStart(2, "0")}`).join("");
     }
-    return `message-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    return "[Action: " + header[1] + ", Status: " + header[2].trim() + "]\n" + JSON.stringify(result, null, 2);
   }
 
   function addMessage(type, text) {
