@@ -28,9 +28,6 @@ spec:
             - name: http
               containerPort: 8080
               protocol: TCP
-          env:
-            - name: CHATBOT_WS_URL
-              value: {{ .Values.config.websocketUrl | quote }}
           readinessProbe:
             httpGet:
               path: /healthz
