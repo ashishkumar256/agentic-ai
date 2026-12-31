@@ -137,7 +137,7 @@ async def chat(ws: WebSocket):
                 history = (history + [{"role":"user","content":request},
                                        {"role":"assistant","content":answer}])[-settings.max_history_messages:]
                 failed = sum(1 for item in executions if not item["success"])
-                status="incomplete" if answer.startswith("Stopped because") or failed else "completed"
+                status="incomplete" if answer.startswith(("Stopped because", "Execution incomplete:")) or failed else "completed"
                 await ws.send_text(f"[Final: {status}; {failed} action(s) failed, were rejected, or were deferred.]")
             except WebSocketDisconnect:
                 task.cancel()
