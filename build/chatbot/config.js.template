@@ -1,0 +1,1 @@
+window.CHATBOT_CONFIG = { wsUrl: "$CHATBOT_WS_URL" };

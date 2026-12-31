@@ -304,3 +304,33 @@ helm upgrade --install orchestrator-agent charts/orchestrator-agent -n ai \
 - Make coherent milestone commits; do not accumulate speculative patches.
 - Never claim tests, builds, pushes or deployments passed unless they were actually executed.
 - Preserve `dev` and its history.
+
+
+## Chatbot web interface
+
+The `chatbot` service is a lightweight browser UI for the existing Orchestrator Agent. It is a presentation layer only: it does not call Groq, connect to MCP servers, or execute Kubernetes operations. It connects directly to the Orchestrator WebSocket endpoint and displays agent messages, tool progress, tool results, and the existing interactive approval prompt.
+
+### Build
+
+Run the following from the repository root:
+
+```bash
+docker build -t ashishkumar256/chatbot:dev_v2 ./build/chatbot
+docker push ashishkumar256/chatbot:dev_v2
+```
+
+### Deploy
+
+The standalone Helm chart exposes the UI on NodePort `30901`. The default browser WebSocket target is the Orchestrator NodePort at `ws://localhost:30900/ws/chat`.
+
+```bash
+helm upgrade --install chatbot ./charts/chatbot \
+  --namespace ai --create-namespace \
+  --set image.repository=ashishkumar256/chatbot \
+  --set image.tag=dev_v2 \
+  --set config.websocketUrl=ws://localhost:30900/ws/chat
+```
+
+Open `http://localhost:30901`. For a different browser-reachable Orchestrator address, override `config.websocketUrl`. The URL must be reachable from the user's browser; an in-cluster Kubernetes DNS name is not suitable for a browser outside the cluster.
+
+The UI uses the current `/ws/chat` text-frame protocol: requests are sent as JSON with a `message` field, and approval responses are sent as `y` or `n`. The UI does not change the orchestrator protocol or its execution responsibilities.
