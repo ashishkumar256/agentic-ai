@@ -24,9 +24,17 @@ async def live():
 async def ready():
     if not settings.groq_api_key:
         raise HTTPException(503, "GROQ_API_KEY is not configured")
+    if settings.rag_enabled:
+        if agent.rag is None:
+            raise HTTPException(503, "RAG is enabled but RAG_URL is not configured")
+        try:
+            await agent.rag.check_ready()
+        except Exception as exc:
+            raise HTTPException(503, "RAG service is unavailable or not ready") from exc
     try:
         async with MCPConnection() as mcp:
-            return {"status":"ready","mcp":"connected","discovered_tools":len(mcp.tools)}
+            return {"status":"ready","mcp":"connected","discovered_tools":len(mcp.tools),
+                    "rag":"connected" if settings.rag_enabled else "disabled"}
     except Exception as exc:
         logger.exception("service_unavailable service=kubernetes-mcp operation=readiness_check endpoint_host=%s error_type=%s", settings.kubernetes_mcp_url.split("://")[-1].split("/")[0], type(exc).__name__)
         raise HTTPException(503, "Kubernetes MCP is unavailable or its tool schemas are invalid") from exc

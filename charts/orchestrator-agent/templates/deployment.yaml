@@ -33,6 +33,16 @@ spec:
                   key: {{ $secretKey }}
             - name: KUBERNETES_MCP_URL
               value: {{ .Values.config.kubernetesMcpUrl | quote }}
+            - name: RAG_ENABLED
+              value: {{ .Values.features.rag.enabled | default false | quote }}
+            {{- if .Values.features.rag.enabled }}
+            - name: RAG_URL
+              value: {{ required "rag.baseUrl is required when features.rag.enabled=true" .Values.rag.baseUrl | quote }}
+            - name: RAG_TIMEOUT_SECONDS
+              value: {{ .Values.rag.timeoutSeconds | default 30 | quote }}
+            - name: RAG_TOP_K
+              value: {{ .Values.rag.topK | default 5 | quote }}
+            {{- end }}
           readinessProbe:
             httpGet:
               path: /health/ready

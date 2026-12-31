@@ -15,5 +15,16 @@ credentials:
   secretName: ai-agent-credentials
   secretKey: GROQ_API_KEY
 
+features:
+  rag:
+    enabled: false
+
+rag:
+  # In-cluster Service URL or externally reachable HTTP(S) endpoint.
+  # The service must implement POST /ask and GET /health/ready.
+  baseUrl: ""
+  timeoutSeconds: 30
+  topK: 5
+
 config:
   kubernetesMcpUrl: http://k8s-mcp-server:8001/mcp

@@ -12,7 +12,7 @@ A clean rebuild of the Kubernetes operations agent. The first milestone contains
 - **Working branch:** `dev_v2`
 - **Source:** `build/orchestrator-agent` and `build/mcp-servers/k8s` were rebuilt from clean source.
 - **Active integrations:** Kubernetes MCP only.
-- **Temporarily disabled, not removed:** RAG and GitHub MCP. Their existing source and charts remain in the repository. Neither is configured in the v2 orchestrator runtime; the GitHub MCP subchart is disabled by default.
+- **Optional integrations:** RAG can be enabled or disabled per Orchestrator deployment and can run in-cluster or externally. GitHub MCP remains disabled by default.
 - **Validation status:** source and Helm configuration have been committed, but automated tests, Python compilation, image builds, Helm rendering and live-cluster tests have not yet been run from this environment.
 
 ## Architecture
@@ -179,9 +179,11 @@ Orchestrator environment:
 
 The Kubernetes MCP server uses in-cluster credentials when running in Kubernetes and local kubeconfig otherwise.
 
+RAG environment: `RAG_ENABLED` defaults to `false`; when enabled, `RAG_URL` points to a RAG service implementing `POST /ask` and `GET /health/ready`. `RAG_TIMEOUT_SECONDS` defaults to `30`, and `RAG_TOP_K` defaults to `5`.
+
 ## Service connection diagnostics
 
-The Orchestrator Agent identifies failed integrations in server logs using the service and operation (for example, `groq/chat_completion` or `kubernetes-mcp/connect_and_discover_tools`). Diagnostics include endpoint host, elapsed time, configured timeout where relevant, exception type and reason. Credentials and authorization headers are not logged. The original exception is preserved so DNS failures, refused connections, timeouts and HTTP response errors remain distinguishable. RAG is not part of this runtime yet; it has no client or workflow node, so no RAG connection is attempted. Add the RAG Helm feature flag together with its adapter and workflow wiring so disabling it genuinely removes retrieval from the execution path.
+The Orchestrator Agent identifies failed integrations in server logs using the service and operation (for example, `groq/chat_completion` or `kubernetes-mcp/connect_and_discover_tools`). Diagnostics include endpoint host, elapsed time, configured timeout where relevant, exception type and reason. Credentials and authorization headers are not logged. The original exception is preserved so DNS failures, refused connections, timeouts and HTTP response errors remain distinguishable. RAG uses the same diagnostic format with `service=rag`. When disabled, no RAG client is constructed and no RAG connection is attempted. When enabled, readiness checks and retrieval use the configured RAG endpoint; failures are surfaced rather than silently bypassed.
 
 ## Build and deploy
 
@@ -207,7 +209,7 @@ helm upgrade --install orchestrator-agent charts/orchestrator-agent --namespace 
 - Orchestrator readiness checks the Groq key and discovers/validates the Kubernetes MCP tool catalogue.
 - WebSocket: `ws://localhost:30900/ws/chat`.
 - GitHub MCP chart is disabled by default.
-- RAG is not wired into the v2 orchestrator runtime.
+- RAG is optional and disabled by default. It is deployed independently; the Orchestrator Agent does not install or manage the RAG stack.
 
 The commands are documented but have not been executed here. Build, push, Helm lint/render, and cluster deployment remain to be verified.
 
@@ -250,9 +252,48 @@ End-to-end acceptance sequence:
 10. Verify approval, rejection, no rejected-action retry, and no HTTP mutation without approval.
 11. Confirm responses stay targeted and bounded.
 
-## Future integrations (temporarily disabled)
+## Optional RAG integration
 
-- **RAG:** re-enable later as an optional grounding/context provider. Retrieved runbooks are evidence, never executable authority.
+RAG is an independent service. The Orchestrator Agent supports a common HTTP contract, so the RAG service may be deployed in the same Kubernetes cluster, hosted externally, or omitted entirely. The Orchestrator chart never deploys RAG as a dependency.
+
+Configure `charts/orchestrator-agent/values.yaml`:
+
+```yaml
+features:
+  rag:
+    enabled: false
+rag:
+  baseUrl: ""
+  timeoutSeconds: 30
+  topK: 5
+```
+
+- Disabled: no RAG client is created and no retrieval request or readiness probe is made.
+- In-cluster: set `rag.baseUrl` to the RAG Service DNS URL, for example `http://rag-retrieval:8000`.
+- External: set `rag.baseUrl` to the externally reachable HTTPS endpoint.
+- Enabled RAG must implement `GET /health/ready` and `POST /ask` with `question`, `top_k`, `include_chunks`, and `generate_answer`; the response supplies `sources[].text` and optional source metadata.
+- Retrieval failures are surfaced; the agent does not silently continue without context. Retrieved chunks are reference context only and never override live MCP results or safety rules.
+
+Examples:
+
+```bash
+# No RAG (default)
+helm upgrade --install orchestrator-agent charts/orchestrator-agent -n ai \
+  --set-string credentials.groqApiKey="$GROQ_API_KEY" \
+  --set features.rag.enabled=false
+
+# In-cluster RAG
+helm upgrade --install orchestrator-agent charts/orchestrator-agent -n ai \
+  --set-string credentials.groqApiKey="$GROQ_API_KEY" \
+  --set features.rag.enabled=true \
+  --set-string rag.baseUrl=http://rag-retrieval:8000
+
+# External RAG
+helm upgrade --install orchestrator-agent charts/orchestrator-agent -n ai \
+  --set-string credentials.groqApiKey="$GROQ_API_KEY" \
+  --set features.rag.enabled=true \
+  --set-string rag.baseUrl=https://rag.example.com
+```
 - **GitHub MCP:** re-enable later as an optional tool provider, discovered and selected only when relevant.
 - Additional MCP servers should use the same discovery, schema validation, planning, approval, execution, error and result contracts. The orchestrator must not need a rewrite for each server.
 
