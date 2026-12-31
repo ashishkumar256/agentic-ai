@@ -28,7 +28,7 @@ async def ready():
         async with MCPConnection() as mcp:
             return {"status":"ready","mcp":"connected","discovered_tools":len(mcp.tools)}
     except Exception as exc:
-        logger.warning("Kubernetes MCP readiness check failed: %s", type(exc).__name__)
+        logger.exception("service_unavailable service=kubernetes-mcp operation=readiness_check endpoint_host=%s error_type=%s", settings.kubernetes_mcp_url.split("://")[-1].split("/")[0], type(exc).__name__)
         raise HTTPException(503, "Kubernetes MCP is unavailable or its tool schemas are invalid") from exc
 
 @app.post("/v1/agent/run")
@@ -42,7 +42,7 @@ async def run(request: RunRequest):
         return {"status": "incomplete" if incomplete else "completed",
                 "answer": answer, "tool_executions": executions}
     except Exception as exc:
-        logger.exception("Agent request failed")
+        logger.exception("agent_request_failed service=orchestrator-agent operation=http_agent_run error_type=%s reason=%s", type(exc).__name__, str(exc))
         raise HTTPException(502, f"Agent execution failed: {type(exc).__name__}: {exc}") from exc
 
 @app.websocket("/ws/chat")
@@ -128,7 +128,7 @@ async def chat(ws: WebSocket):
                 task.cancel()
                 raise
             except Exception as exc:
-                logger.exception("WebSocket request failed")
+                logger.exception("agent_request_failed service=orchestrator-agent operation=websocket_agent_turn error_type=%s reason=%s", type(exc).__name__, str(exc))
                 await ws.send_json({"error": f"{type(exc).__name__}: {exc}"})
     except WebSocketDisconnect:
         logger.info("WebSocket disconnected")
