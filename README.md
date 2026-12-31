@@ -308,7 +308,7 @@ helm upgrade --install orchestrator-agent charts/orchestrator-agent -n ai \
 
 ## Chatbot web interface
 
-The `chatbot` service is a lightweight browser UI for the existing Orchestrator Agent. It is a presentation layer only: it does not call Groq, connect to MCP servers, or execute Kubernetes operations. It connects directly to the Orchestrator WebSocket endpoint and displays agent messages, tool progress, tool results, and the existing interactive approval prompt.
+The `chatbot` service is a lightweight browser UI for the existing Orchestrator Agent. It is a presentation layer only: it does not call Groq, connect to MCP servers, or execute Kubernetes operations. It connects to the Orchestrator WebSocket through the Chatbot Nginx reverse proxy and displays agent messages, tool progress, tool results, and the existing interactive approval prompt.
 
 ### Build
 
