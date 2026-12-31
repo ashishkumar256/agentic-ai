@@ -6,7 +6,7 @@ import "./style.css";
 // The Agent's legacy text protocol wraps MCP output in an [Action: ... Result: ...] frame.
 // Decode the JSON envelope and the common singleton MCP text-content wrapper for display.
 function formatActionFrame(frame) {
-  const header = frame.match(/^\\[Action:\\s*(\\d+),\\s*Status:\\s*([^,\\]]+),\\s*Result:\\s*/);
+  const header = frame.match(/^\[Action:\s*(\d+),\s*Status:\s*([^,\]]+),\s*Result:\s*/);
   if (!header) return frame;
 
   let resultText = frame.slice(header[0].length).trim();
@@ -23,7 +23,7 @@ function formatActionFrame(frame) {
         break;
       }
     }
-    return `[Action: ${header[1]}, Status: ${header[2].trim()}]\\n${JSON.stringify(result, null, 2)}`;
+    return \`[Action: \${header[1]}, Status: \${header[2].trim()}]\n\${JSON.stringify(result, null, 2)}\`;
   } catch {
     // Keep the original tool frame intact if the payload is truncated or not JSON.
     return frame;
