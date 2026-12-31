@@ -1,8 +1,19 @@
 import json
 from typing import Awaitable, Callable
+import logging
+import time
+from urllib.parse import urlsplit
 from openai import AsyncOpenAI
 from app.config import settings
 from app.prompts import SYSTEM_PROMPT
+
+logger = logging.getLogger("orchestrator-agent")
+
+
+def _endpoint_host(url: str) -> str:
+    parsed = urlsplit(url)
+    return parsed.hostname or "configured-endpoint"
+
 
 Approval = Callable[[str, dict, int], Awaitable[bool]]
 Progress = Callable[[dict], Awaitable[None]]
@@ -21,11 +32,22 @@ class Agent:
         rejected_actions = set()
 
         for _ in range(settings.max_tool_rounds):
-            response = await self.client.chat.completions.create(
-                model=settings.groq_model, messages=messages, tools=mcp.tools or None,
-                tool_choice="auto" if mcp.tools else "none",
-                temperature=settings.groq_temperature, max_tokens=settings.groq_max_tokens,
-            )
+            started = time.monotonic()
+            try:
+                response = await self.client.chat.completions.create(
+                    model=settings.groq_model, messages=messages, tools=mcp.tools or None,
+                    tool_choice="auto" if mcp.tools else "none",
+                    temperature=settings.groq_temperature, max_tokens=settings.groq_max_tokens,
+                )
+            except Exception as exc:
+                logger.exception(
+                    "service_request_failed service=groq operation=chat_completion "
+                    "endpoint=%s duration_ms=%d error_type=%s reason=%s",
+                    _endpoint_host(settings.groq_base_url),
+                    int((time.monotonic() - started) * 1000),
+                    type(exc).__name__, str(exc),
+                )
+                raise
             choice = response.choices[0]
             message = choice.message
             assistant_message = {"role": "assistant", "content": message.content or ""}
