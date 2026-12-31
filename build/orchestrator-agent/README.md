@@ -16,7 +16,11 @@ The Orchestrator Agent receives natural-language requests over HTTP or WebSocket
 - `MAX_TOOL_ROUNDS` (default 20)
 - `MAX_TOOL_RESULT_CHARS` (default 6000)
 
-RAG and GitHub MCP are **temporarily disabled**, not removed from the platform design. They are intentionally absent from this initial runtime configuration and can be integrated later behind optional adapters.
+RAG and GitHub MCP are **temporarily disabled**, not removed from the platform design. They are intentionally absent from this runtime: no RAG client or RAG workflow node is currently constructed, so there is no RAG endpoint lookup or connection attempt. A RAG feature flag will be introduced together with the optional adapter and workflow wiring, rather than exposing a flag that does not control execution.
+
+## Service connection diagnostics
+
+Connection and request failures are logged with structured key/value context identifying the integration and operation. Examples include `service=groq operation=chat_completion` and `service=kubernetes-mcp operation=connect_and_discover_tools` or `call_tool`. Logs include endpoint host (never credentials or URL user-info), elapsed time, configured timeout where applicable, exception class, and concise reason. Full tracebacks remain in server logs; API/WebSocket errors are returned to the caller. HTTP response errors, timeouts, and DNS/connection errors retain their original exception types and causes rather than being relabeled as one generic connection failure. API keys, authorization headers, and request secrets must never be logged.
 
 ## Interfaces
 - `GET /health/live`
