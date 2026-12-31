@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Activity, Check, CircleAlert, PlugZap, Send, ShieldCheck, Unplug, X } from "lucide-react";
+import { Activity, Check, PlugZap, Send, ShieldCheck, Unplug, X } from "lucide-react";
 import "./style.css";
 
 function App() {
