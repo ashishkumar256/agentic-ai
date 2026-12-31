@@ -1,7 +1,8 @@
 fastapi==0.115.12
 uvicorn[standard]==0.34.2
 openai==1.82.0
-mcp==1.9.4
+mcp==1.10.0
+pydantic==2.13.5
 pydantic-settings==2.9.1
 jsonschema==4.24.0
 httpx==0.28.1
