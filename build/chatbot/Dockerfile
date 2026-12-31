@@ -12,7 +12,12 @@ COPY --from=build /app/dist /usr/share/nginx/html
 COPY config.js.template /usr/share/nginx/html/config.js.template
 COPY nginx/default.conf /etc/nginx/conf.d/default.conf
 COPY nginx/entrypoint.sh /entrypoint.sh
-RUN chmod 0555 /entrypoint.sh && mkdir -p /var/cache/nginx /var/run && chown -R nginx:nginx /var/cache/nginx /var/run /usr/share/nginx/html
+RUN chmod 0555 /entrypoint.sh \
+    && chmod 0755 /etc/nginx/conf.d \
+    && chmod 0644 /etc/nginx/conf.d/default.conf \
+       /usr/share/nginx/html/config.js.template \
+    && mkdir -p /var/cache/nginx /var/run \
+    && chown -R nginx:nginx /var/cache/nginx /var/run /usr/share/nginx/html
 USER nginx
 EXPOSE 8080
 ENTRYPOINT ["/entrypoint.sh"]
