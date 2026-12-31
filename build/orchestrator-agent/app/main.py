@@ -47,7 +47,7 @@ async def run(request: RunRequest):
     try:
         async with MCPConnection() as mcp:
             answer, executions, _ = await agent.run(request.message, mcp)
-        incomplete=answer.startswith("Stopped because") or any(not x["success"] for x in executions)
+        incomplete=answer.startswith(("Stopped because", "Execution incomplete:")) or any(not x["success"] for x in executions)
         return {"status": "incomplete" if incomplete else "completed",
                 "answer": answer, "tool_executions": executions}
     except Exception as exc:
