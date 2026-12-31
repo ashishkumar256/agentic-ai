@@ -29,7 +29,7 @@ function formatApprovalPayload(payload) {
   const heading = "Step: " + payload.step + " · Tool: " + payload.tool;
   if (manifest !== null) {
     return heading + "\nArguments:\nmanifest:\n" +
-      manifest.replace(/\\r\\n/g, "\n").replace(/\\r/g, "\n")
+      manifest.replace(/\r\n/g, "\n").replace(/\r/g, "\n")
         .split("\n").map((line) => "  " + line).join("\n");
   }
   return heading + "\nArguments:\n" + JSON.stringify(args, null, 2);
