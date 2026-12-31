@@ -1,4 +1,4 @@
-mcp==1.9.4
+mcp==1.10.0
 pydantic==2.13.5
 kubernetes==32.0.1
 PyYAML==6.0.2
