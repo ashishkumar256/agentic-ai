@@ -23,9 +23,27 @@ function formatActionFrame(frame) {
         break;
       }
     }
-    return "[Action: " + header[1] + ", Status: " + header[2].trim() + "]\n" + JSON.stringify(result, null, 2);
+    return `message-${Date.now()}-${Math.random().toString(16).slice(2)}`;
   } catch {
     // Keep the original tool frame intact if the payload is truncated or not JSON.
+    return frame;
+  }
+}
+
+function formatApprovalDetail(frame) {
+  const header = frame.match(/^step:\s*(\d+)\s+tool:\s*([^\s]+)\s+arguments:\s*/i);
+  if (!header || !/apply_manifest/i.test(header[2])) return frame;
+
+  const manifestMatch = frame.slice(header[0].length).match(/\bmanifest:\s*("(?:\\.|[^"\\])*")/s);
+  if (!manifestMatch) return frame;
+
+  try {
+    const manifest = JSON.parse(manifestMatch[1]);
+    if (typeof manifest !== "string" || !manifest.includes("\n")) return frame;
+    const yaml = manifest.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+    return "Step: " + header[1] + " · Tool: " + header[2] + "\nArguments:\nmanifest:\n" +
+      yaml.split("\n").map((line) => "  " + line).join("\n");
+  } catch {
     return frame;
   }
 }
@@ -129,8 +147,9 @@ function App() {
       } else {
         // The current Agent contract sends approval details in a text frame
         // immediately before its approval prompt.
-        pendingApprovalText.current = value;
-        addMessage("detail", value);
+        const formattedDetail = formatApprovalDetail(value);
+        pendingApprovalText.current = formattedDetail;
+        addMessage("detail", formattedDetail);
       }
     };
   }
