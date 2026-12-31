@@ -175,7 +175,7 @@ class Agent:
                         success = False
                 executions.append({"tool": name, "arguments": args, "success": success, "result": result})
                 if progress:
-                    await progress({"type": "tool_finished", "tool": name, "arguments": args, "step": step, "success": success, "result": result[:1800]})
+                    await progress({"type": "tool_finished", "tool": name, "arguments": args, "step": step, "success": success, "result": result})
                 return result
 
             read_calls=[item for item in calls if item[0].function.name.startswith(("get_","list_"))]
