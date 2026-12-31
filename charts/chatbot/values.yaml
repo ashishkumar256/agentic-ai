@@ -10,9 +10,6 @@ service:
   port: 8080
   nodePort: 30901
 
-config:
-  websocketUrl: ws://localhost:30900/ws/chat
-
 resources: {}
 
 securityContext:
