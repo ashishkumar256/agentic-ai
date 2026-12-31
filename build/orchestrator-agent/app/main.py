@@ -67,15 +67,26 @@ async def chat(ws: WebSocket):
 
     async def approve(tool, args, step):
         nonlocal pending
+        # Validate Kubernetes YAML before asking the user to approve it.
+        # This prevents malformed model-generated manifests from reaching MCP.
+        if tool == "apply_manifest":
+            manifest = args.get("manifest") if isinstance(args, dict) else None
+            if not isinstance(manifest, str) or not manifest.strip():
+                raise ValueError("apply_manifest requires a non-empty manifest string")
+            try:
+                documents = list(yaml.safe_load_all(manifest))
+            except yaml.YAMLError as exc:
+                raise ValueError(f"Manifest is not valid YAML; no action was submitted for approval: {exc}") from exc
+            if not documents or any(not isinstance(document, dict) for document in documents):
+                raise ValueError("Manifest must contain one or more YAML object documents")
+
         pending = asyncio.get_running_loop().create_future()
-        approval_document = yaml.safe_dump(
-            {"step": step, "tool": tool, "arguments": args},
-            allow_unicode=True,
-            default_flow_style=False,
-            sort_keys=False,
-            width=100,
-        )
-        await ws.send_text(approval_document.rstrip())
+        await ws.send_text(json.dumps({
+            "type": "approval_required",
+            "step": step,
+            "tool": tool,
+            "arguments": args,
+        }, ensure_ascii=False))
         await ws.send_text("Approve this action? [y/n]:")
         return await pending
 
