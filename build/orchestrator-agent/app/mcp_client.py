@@ -1,11 +1,21 @@
 import copy
 import json
+import logging
+import time
+from urllib.parse import urlsplit
 from contextlib import AsyncExitStack
 from typing import Any
 from jsonschema import Draft202012Validator, SchemaError
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 from app.config import settings
+
+logger = logging.getLogger("orchestrator-agent")
+
+
+def _endpoint_host(url: str) -> str:
+    parsed = urlsplit(url)
+    return parsed.hostname or "configured-endpoint"
 
 def _allows_null(schema: dict) -> bool:
     if schema.get("nullable") is True:
@@ -65,12 +75,23 @@ class MCPConnection:
 
     async def __aenter__(self):
         await self.stack.__aenter__()
-        read_stream,write_stream,_=await self.stack.enter_async_context(
-            streamablehttp_client(settings.kubernetes_mcp_url,timeout=settings.mcp_timeout_seconds)
-        )
-        self.session=await self.stack.enter_async_context(ClientSession(read_stream,write_stream))
-        await self.session.initialize()
-        discovered=await self.session.list_tools()
+        started = time.monotonic()
+        try:
+            read_stream,write_stream,_=await self.stack.enter_async_context(
+                streamablehttp_client(settings.kubernetes_mcp_url,timeout=settings.mcp_timeout_seconds)
+            )
+            self.session=await self.stack.enter_async_context(ClientSession(read_stream,write_stream))
+            await self.session.initialize()
+            discovered=await self.session.list_tools()
+        except Exception as exc:
+            logger.exception(
+                "service_request_failed service=kubernetes-mcp operation=connect_and_discover_tools "
+                "endpoint=%s timeout_seconds=%d duration_ms=%d error_type=%s reason=%s",
+                _endpoint_host(settings.kubernetes_mcp_url), settings.mcp_timeout_seconds,
+                int((time.monotonic() - started) * 1000), type(exc).__name__, str(exc),
+            )
+            await self.stack.aclose()
+            raise
         for tool in discovered.tools:
             schema=tool.inputSchema or {"type":"object","properties":{}}
             if not isinstance(schema,dict) or schema.get("type")!="object":
@@ -98,7 +119,17 @@ class MCPConnection:
         if schema is None:
             raise ValueError(f"Tool '{name}' was not discovered from the connected MCP server")
         safe_arguments=normalize_arguments(schema,arguments)
-        result=await self.session.call_tool(name,safe_arguments)
+        started = time.monotonic()
+        try:
+            result=await self.session.call_tool(name,safe_arguments)
+        except Exception as exc:
+            logger.exception(
+                "service_request_failed service=kubernetes-mcp operation=call_tool "
+                "tool=%s endpoint=%s timeout_seconds=%d duration_ms=%d error_type=%s reason=%s",
+                name, _endpoint_host(settings.kubernetes_mcp_url), settings.mcp_timeout_seconds,
+                int((time.monotonic() - started) * 1000), type(exc).__name__, str(exc),
+            )
+            raise
         structured=getattr(result,"structuredContent",None)
         payload=structured if structured is not None else [
             getattr(item,"text",str(item)) for item in result.content
