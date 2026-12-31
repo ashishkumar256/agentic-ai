@@ -23,7 +23,7 @@ function formatActionFrame(frame) {
         break;
       }
     }
-    return \`[Action: \${header[1]}, Status: \${header[2].trim()}]\n\${JSON.stringify(result, null, 2)}\`;
+    return "[Action: " + header[1] + ", Status: " + header[2].trim() + "]\n" + JSON.stringify(result, null, 2);
   } catch {
     // Keep the original tool frame intact if the payload is truncated or not JSON.
     return frame;
