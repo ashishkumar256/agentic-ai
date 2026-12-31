@@ -59,6 +59,7 @@ class Agent:
         messages.append({"role": "user", "content": request})
         executions, step = [], 0
         rejected_actions = set()
+        correction_attempted = False
 
         for _ in range(settings.max_tool_rounds):
             started = time.monotonic()
@@ -89,6 +90,35 @@ class Agent:
 
             if not message.tool_calls:
                 answer = message.content or "The model returned no final response."
+                # Some model responses describe a YAML change and ask the user to
+                # approve it in prose instead of calling the guarded MCP mutation
+                # tool. Give the model one corrective opportunity to use the tool.
+                approval_in_prose = (
+                    not correction_attempted
+                    and any(term in answer.lower() for term in ("approve", "approval"))
+                    and (
+                        "apiVersion:" in answer
+                        or "kind:" in answer
+                        or "\`\`\`yaml" in answer.lower()
+                        or "manifest" in answer.lower()
+                    )
+                )
+                if approval_in_prose:
+                    correction_attempted = True
+                    messages.append({
+                        "role": "system",
+                        "content": (
+                            "Your previous response proposed a state-changing manifest and asked "
+                            "the user to approve it in prose. That is not an execution. Do not "
+                            "output YAML or request approval in prose. Call the appropriate "
+                            "state-changing MCP tool now (normally apply_manifest); the "
+                            "orchestrator will obtain approval before execution. If no suitable "
+                            "tool exists, state that no change was executed."
+                        ),
+                    })
+                    continue
+                if approval_in_prose or answer.startswith("Execution incomplete:"):
+                    answer = "Execution incomplete: " + answer
                 if progress:
                     await progress({"type": "final", "message": answer})
                 return answer, executions, messages
