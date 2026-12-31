@@ -31,7 +31,19 @@ function formatApprovalDetail(frame) {
   if (!manifestMatch) return frame;
 
   try {
-    const manifest = JSON.parse(manifestMatch[1]);
+    let manifest;
+    try {
+      manifest = JSON.parse(manifestMatch[1]);
+    } catch {
+      // Recover common escaped-text frames even if a serializer inserted a slash
+      // before indentation whitespace; preserve other unknown escapes.
+      manifest = manifestMatch[1].slice(1, -1)
+        .replace(/\\r\\n/g, "\n")
+        .replace(/\\n/g, "\n")
+        .replace(/\\r/g, "\n")
+        .replace(/\\\\(["\\])/g, "$1")
+        .replace(/\\[ \t]+(?=[A-Za-z_])/g, "\n");
+    }
     if (typeof manifest !== "string" || !manifest.includes("\n")) return frame;
     const yaml = manifest.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
     return "Step: " + header[1] + " · Tool: " + header[2] + "\nArguments:\nmanifest:\n" +
