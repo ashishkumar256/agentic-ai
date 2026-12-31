@@ -131,9 +131,23 @@ class MCPConnection:
             )
             raise
         structured=getattr(result,"structuredContent",None)
-        payload=structured if structured is not None else [
-            getattr(item,"text",str(item)) for item in result.content
-        ]
+        if structured is not None:
+            payload=structured
+        else:
+            # MCP text content often contains serialized JSON. Decode it before
+            # returning the result so JSON is nested as data, not as an escaped
+            # string inside a list (which produces visible \\n sequences).
+            payload=[]
+            for item in result.content:
+                value=getattr(item,"text",str(item))
+                if isinstance(value,str):
+                    try:
+                        value=json.loads(value)
+                    except (json.JSONDecodeError,TypeError):
+                        pass
+                payload.append(value)
+            if len(payload)==1:
+                payload=payload[0]
         if getattr(result,"isError",False):
             return bounded_json({"ok":False,"error":payload},settings.max_tool_result_chars)
         return bounded_json(payload,settings.max_tool_result_chars)
