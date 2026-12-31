@@ -321,16 +321,17 @@ docker push ashishkumar256/chatbot:dev_v2
 
 ### Deploy
 
-The standalone Helm chart exposes the UI on NodePort `30901`. The default browser WebSocket target is the Orchestrator NodePort at `ws://localhost:30900/ws/chat`.
+The standalone Helm chart exposes the UI on NodePort `30901`. The browser uses the same origin for its WebSocket connection, so no Orchestrator address is configured in the browser or Helm values.
 
 ```bash
 helm upgrade --install chatbot ./charts/chatbot \
   --namespace ai --create-namespace \
   --set image.repository=ashishkumar256/chatbot \
-  --set image.tag=dev_v2 \
-  --set config.websocketUrl=ws://localhost:30900/ws/chat
+  --set image.tag=dev_v2
 ```
 
-Open `http://localhost:30901`. For a different browser-reachable Orchestrator address, override `config.websocketUrl`. The URL must be reachable from the user's browser; an in-cluster Kubernetes DNS name is not suitable for a browser outside the cluster.
+Open `http://localhost:30901`. The browser connects to `ws://<same-host>:30901/ws/chat` (or `wss://` when the UI is served over HTTPS). Nginx upgrades that connection and proxies it internally to `http://orchestrator-agent:8000/ws/chat`. The `http://` upstream scheme is intentional: WebSocket begins with an HTTP Upgrade handshake, which Nginx forwards and then tunnels as WebSocket. The browser never connects directly to the Orchestrator NodePort or needs Kubernetes DNS.
+
+The Orchestrator Service must be named `orchestrator-agent` and be reachable in the same namespace as Chatbot (currently `ai`). Its existing NodePort `30900` is retained for direct diagnostics, but the Chatbot UI does not depend on it.
 
 The UI uses the current `/ws/chat` text-frame protocol: requests are sent as JSON with a `message` field, and approval responses are sent as `y` or `n`. The UI does not change the orchestrator protocol or its execution responsibilities.
