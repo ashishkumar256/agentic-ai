@@ -84,17 +84,7 @@ async def chat(ws: WebSocket):
             await ws.send_text(f"[Status] Executing {event['tool']}...")
         elif event["type"] == "tool_finished":
             status = "completed" if event["success"] else "failed"
-            raw_result=event["result"]
-            try:
-                result_value=json.loads(raw_result)
-                rendered_result=json.dumps(result_value,ensure_ascii=False,indent=2)
-            except (json.JSONDecodeError,TypeError):
-                rendered_result=str(raw_result)
-            # Keep the action header separate from the formatted payload. The
-            # browser can display the JSON/YAML with its original line breaks.
-            await ws.send_text(
-                f"[Action: {event['step']}, Status: {status}]\\n{rendered_result}"
-            )
+            await ws.send_text(f"[Action: {event['step']}, Status: {status}, Result: {event['result']}]")
         elif event["type"] == "final":
             await ws.send_text("[Agent] " + event["message"])
 
