@@ -179,6 +179,10 @@ Orchestrator environment:
 
 The Kubernetes MCP server uses in-cluster credentials when running in Kubernetes and local kubeconfig otherwise.
 
+## Service connection diagnostics
+
+The Orchestrator Agent identifies failed integrations in server logs using the service and operation (for example, `groq/chat_completion` or `kubernetes-mcp/connect_and_discover_tools`). Diagnostics include endpoint host, elapsed time, configured timeout where relevant, exception type and reason. Credentials and authorization headers are not logged. The original exception is preserved so DNS failures, refused connections, timeouts and HTTP response errors remain distinguishable. RAG is not part of this runtime yet; it has no client or workflow node, so no RAG connection is attempted. Add the RAG Helm feature flag together with its adapter and workflow wiring so disabling it genuinely removes retrieval from the execution path.
+
 ## Build and deploy
 
 Build the two images from their dedicated clean contexts:
