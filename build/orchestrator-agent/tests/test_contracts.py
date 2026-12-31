@@ -24,3 +24,8 @@ def test_tool_result_truncation_keeps_valid_json_and_respects_budget():
     assert parsed["truncated"] is True
     assert parsed["original_chars"] > 1000
     assert len(result) <= 1000
+
+
+def test_endpoint_host_does_not_include_credentials_or_path():
+    from app.mcp_client import _endpoint_host
+    assert _endpoint_host("http://user:secret@k8s-mcp-server:8001/mcp") == "k8s-mcp-server"
