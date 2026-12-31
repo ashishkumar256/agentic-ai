@@ -10,22 +10,15 @@ function formatActionFrame(frame) {
   if (!header) return frame;
 
   let resultText = frame.slice(header[0].length).trim();
-  // Remove only the final bracket belonging to the Action frame, not JSON arrays inside it.
   if (resultText.endsWith("]")) resultText = resultText.slice(0, -1).trimEnd();
 
   try {
     let result = JSON.parse(resultText);
-    // MCP text content commonly arrives as ["{ ...json... }"]; unwrap and parse it.
     for (let depth = 0; depth < 3 && Array.isArray(result) && result.length === 1 && typeof result[0] === "string"; depth += 1) {
-      try {
-        result = JSON.parse(result[0]);
-      } catch {
-        break;
-      }
+      try { result = JSON.parse(result[0]); } catch { break; }
     }
-    return `message-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    return "[Action: " + header[1] + ", Status: " + header[2].trim() + "]\n" + JSON.stringify(result, null, 2);
   } catch {
-    // Keep the original tool frame intact if the payload is truncated or not JSON.
     return frame;
   }
 }
@@ -75,7 +68,7 @@ function App() {
       bytes[8] = (bytes[8] & 0x3f) | 0x80;
       return [...bytes].map((byte, index) => `${[4, 6, 8, 10].includes(index) ? "-" : ""}${byte.toString(16).padStart(2, "0")}`).join("");
     }
-    return "[Action: " + header[1] + ", Status: " + header[2].trim() + "]\n" + JSON.stringify(result, null, 2);
+    return `message-${Date.now()}-${Math.random().toString(16).slice(2)}`;
   }
 
   function addMessage(type, text) {
