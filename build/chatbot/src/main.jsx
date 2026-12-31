@@ -100,7 +100,7 @@ function App() {
           {approval && <div className="approval"><div className="approval-title"><ShieldCheck size={17}/> Approval required</div><p>Review the proposed operation before allowing the agent to continue.</p><pre>{approval.yaml}</pre><div className="approval-actions"><button className="reject" onClick={() => vote(false)}><X size={16}/> Reject</button><button className="approve" onClick={() => vote(true)}><Check size={16}/> Approve action</button></div></div>}
           {busy && !approval && <div className="working"><span className="spinner"/><span>Agent is working…</span></div>}
         </div>
-        <form className="composer" onSubmit={sendMessage}><textarea value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Describe what you want to do in Kubernetes…" rows="2" disabled={busy || connection !== "connected"} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(e); } }}/><button type="submit" disabled={!draft.trim() || busy || connection !== "connected"} aria-label="Send message"><Send size={17}/></button></form>
+        <form className="composer" onSubmit={sendMessage}><textarea value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Describe what you want to do in Kubernetes…" rows="2" onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(e); } }}/><button type="submit" disabled={!draft.trim() || busy || connection !== "connected"} aria-label="Send message"><Send size={17}/></button></form>
         <div className="panel-foot"><span><ShieldCheck size={13}/> Changes require your approval</span><span>Enter to send · Shift + Enter for newline</span></div>
       </section>
     </main>
