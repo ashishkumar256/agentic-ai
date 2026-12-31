@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Activity, Check, CircleAlert, PlugZap, Send, ShieldCheck, X } from "lucide-react";
 import "./style.css";
 
-const wsUrl = window.CHATBOT_CONFIG?.wsUrl || "ws://localhost:30900/ws/chat";
+const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";\nconst wsUrl = `${wsProtocol}//${window.location.host}/ws/chat`;
 
 function App() {
   const [messages, setMessages] = useState([]);
