@@ -306,9 +306,18 @@ helm upgrade --install orchestrator-agent charts/orchestrator-agent -n ai \
 - Preserve `dev` and its history.
 
 
-## Chatbot web interface
+## WebSocket Chat Client
 
-The `chatbot` service is a lightweight browser UI for the existing Orchestrator Agent. It is a presentation layer only: it does not call Groq, connect to MCP servers, or execute Kubernetes operations. It connects to the Orchestrator WebSocket through the Chatbot Nginx reverse proxy and displays agent messages, tool progress, tool results, and the existing interactive approval prompt.
+The `chatbot` service is a lightweight, configurable browser WebSocket client. It is an independent API consumer: it does not call Groq, connect to MCP servers, or execute Kubernetes operations. The browser connects directly to a WebSocket endpoint entered in the UI. Nginx only serves the static frontend and health endpoint; it does not proxy Agent traffic.
+
+The client currently implements the Orchestrator's existing text-frame contract:
+- Send user messages as JSON with a `message` field.
+- Display `[Status]`, `[Action:]`, `[Agent]`, and `[Final:]` text frames.
+- Display the approval payload and prompt, then send raw `y` or `n`.
+- Keep the WebSocket open after a request completes so the same connection can carry further requests.
+- Allow the user to connect to and disconnect from a configurable `ws://` or `wss://` endpoint.
+
+This makes the endpoint configurable, but does not make every possible WebSocket protocol interchangeable. A different Agent provider must expose a compatible message contract or have a small adapter that translates its protocol. The UI cannot add approval, resume, or session-recovery capabilities that the upstream API does not provide.
 
 ### Build
 
@@ -321,7 +330,7 @@ docker push ashishkumar256/chatbot:dev_v2
 
 ### Deploy
 
-The standalone Helm chart exposes the UI on NodePort `30901`. The browser uses the same origin for its WebSocket connection, so no Orchestrator address is configured in the browser or Helm values.
+The standalone Helm chart exposes the static UI on NodePort `30901`:
 
 ```bash
 helm upgrade --install chatbot ./charts/chatbot \
@@ -330,8 +339,10 @@ helm upgrade --install chatbot ./charts/chatbot \
   --set image.tag=dev_v2
 ```
 
-Open `http://localhost:30901`. The browser connects to `ws://<same-host>:30901/ws/chat` (or `wss://` when the UI is served over HTTPS). Nginx upgrades that connection and proxies it internally to `http://orchestrator-agent:8000/ws/chat`. The `http://` upstream scheme is intentional: WebSocket begins with an HTTP Upgrade handshake, which Nginx forwards and then tunnels as WebSocket. The browser never connects directly to the Orchestrator NodePort or needs Kubernetes DNS.
+Open `http://localhost:30901`. In the Agent WebSocket endpoint field, enter an address reachable from the browser, for example `ws://localhost:30900/ws/chat` when using the current local Orchestrator NodePort. For a remotely hosted Agent, enter its externally reachable `wss://` endpoint.
 
-The Orchestrator Service must be named `orchestrator-agent` and be reachable in the same namespace as Chatbot (currently `ai`). Its existing NodePort `30900` is retained for direct diagnostics, but the Chatbot UI does not depend on it.
+Important networking distinction: browser JavaScript cannot resolve Kubernetes-only service DNS names. If the Agent is only reachable inside the cluster, expose it through an appropriate ingress, gateway, load balancer, or a separately owned backend adapter. The UI no longer contains an Agent-specific Nginx reverse-proxy route.
 
-The UI uses the current `/ws/chat` text-frame protocol: requests are sent as JSON with a `message` field, and approval responses are sent as `y` or `n`. The UI does not change the orchestrator protocol or its execution responsibilities.
+### Protocol boundary
+
+The UI and Agent are independently deployable, but they still need an agreed API contract. The current UI expects the message format listed above. For another team's Agent API, agree on request framing, response/event types, approval semantics, authentication, heartbeat behavior, reconnect/session recovery, and error handling. Prefer structured JSON events with request/session IDs for a new contract rather than relying on text prefixes.
