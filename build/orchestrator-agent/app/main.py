@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import yaml
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 from app.agent import Agent
@@ -67,8 +68,14 @@ async def chat(ws: WebSocket):
     async def approve(tool, args, step):
         nonlocal pending
         pending = asyncio.get_running_loop().create_future()
-        await ws.send_text(f"[Action: {step}] Review {tool}")
-        await ws.send_text("[Tool: " + tool + ", Arguments: " + json.dumps(args, ensure_ascii=False) + "]")
+        approval_document = yaml.safe_dump(
+            {"step": step, "tool": tool, "arguments": args},
+            allow_unicode=True,
+            default_flow_style=False,
+            sort_keys=False,
+            width=100,
+        )
+        await ws.send_text(approval_document.rstrip())
         await ws.send_text("Approve this action? [y/n]:")
         return await pending
 
