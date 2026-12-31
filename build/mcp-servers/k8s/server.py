@@ -5,7 +5,11 @@ from kubernetes.client.exceptions import ApiException
 from kubernetes.config.config_exception import ConfigException
 from kubernetes.dynamic import DynamicClient
 from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp.server import Settings
 from mcp.server.transport_security import TransportSecuritySettings
+
+# Resolve FastMCP's lifespan forward reference before settings are initialized.
+Settings.model_rebuild()
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("kubernetes-mcp")
