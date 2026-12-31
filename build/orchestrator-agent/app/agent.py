@@ -94,16 +94,15 @@ class Agent:
                 # approve it in prose instead of calling the guarded MCP mutation
                 # tool. Give the model one corrective opportunity to use the tool.
                 approval_in_prose = (
-                    not correction_attempted
-                    and any(term in answer.lower() for term in ("approve", "approval"))
+                    any(term in answer.lower() for term in ("approve", "approval"))
                     and (
                         "apiVersion:" in answer
                         or "kind:" in answer
-                        or "\`\`\`yaml" in answer.lower()
+                        or chr(96) * 3 + "yaml" in answer.lower()
                         or "manifest" in answer.lower()
                     )
                 )
-                if approval_in_prose:
+                if approval_in_prose and not correction_attempted:
                     correction_attempted = True
                     messages.append({
                         "role": "system",
