@@ -173,7 +173,7 @@ class Agent:
                     except Exception as exc:
                         result = json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}"})
                         success = False
-                executions.append({"tool": name, "arguments": args, "success": success, "result": result})
+                executions.append({"tool": name, "arguments": args, "success": success, "result": result[:1800]})
                 if progress:
                     await progress({"type": "tool_finished", "tool": name, "arguments": args, "step": step, "success": success, "result": result})
                 return result
