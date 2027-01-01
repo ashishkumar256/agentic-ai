@@ -84,3 +84,13 @@ def test_statefulset_waiter_does_not_treat_transient_conditions_as_terminal():
     assert '"break_polling": False' in decision
     assert 'permanent_markers' in decision
     assert '"TimedOut"' in source
+
+
+def test_waiters_emit_real_mcp_progress_for_each_poll():
+    source=(Path(__file__).parents[1]/"server.py").read_text()
+    for name in ("wait_for_deployment","wait_for_statefulset"):
+        block=source.split(f"async def {name}(",1)[1].split("@mcp.tool()",1)[0]
+        assert "ctx: Context" in block
+        assert "await ctx.report_progress(" in block
+        assert "progress=poll_count" in block
+        assert "await asyncio.sleep(" in block
