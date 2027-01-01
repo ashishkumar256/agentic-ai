@@ -168,7 +168,20 @@ class Agent:
                     if progress:
                         await progress({"type": "tool_started", "tool": name, "arguments": args, "step": step})
                     try:
-                        result = await mcp.call(name, args)
+                        async def forward_tool_progress(notification):
+                            if progress:
+                                await progress({
+                                    "type": "tool_progress",
+                                    "tool": name,
+                                    "arguments": args,
+                                    "step": step,
+                                    **notification,
+                                })
+                        result = await mcp.call(
+                            name, args,
+                            on_progress=forward_tool_progress
+                            if name in ("wait_for_statefulset", "wait_for_deployment") else None,
+                        )
                         success = '"ok": false' not in result.lower() and '"iserror": true' not in result.lower()
                     except Exception as exc:
                         result = json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}"})
