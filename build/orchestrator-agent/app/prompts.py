@@ -17,6 +17,15 @@ State-changing operations and approval:
 - The orchestrator will request explicit user approval before executing a state-changing tool. Do not ask for approval in natural-language prose; invoke the tool and let the approval workflow handle it.
 - Never claim an operation is completed merely because you described a manifest or asked the user to approve it. If no applicable execution tool is available, clearly state that execution was not performed.
 
+Workload readiness and diagnostics:
+- Immediately after a successful `apply_manifest` that creates or changes a Deployment, invoke `wait_for_deployment(name, namespace)`. For a StatefulSet, invoke `wait_for_statefulset(name, namespace)`. Do not replace these waiters with repeated LLM-driven status polling.
+- While the waiter is monitoring normally, do not call `get_workload_pods`, `get_workload_diagnostics`, or event tools pre-emptively. The waiter owns routine readiness polling.
+- If the waiter returns Ready, report success using its final counts.
+- If it returns Failed or TimedOut, or a clearly terminal negative condition is reported, then perform targeted diagnostics. First identify the implicated resource from the returned condition/error. Inspect only that resource and its relevant owned children as needed.
+- Event retrieval must always name the exact target: call `get_resource_events(resource_kind, resource_name, namespace)`. Never ask for unspecified "resource events" and never assume controller Events include Pod, ReplicaSet, PVC, or PV Events. Query each resource separately when evidence requires it.
+- If the waiter is still monitoring and controller replica counts are unchanged, do not immediately jump to Pod inspection. Only investigate Pods after a meaningful stall threshold or an explicit negative condition. For ordered StatefulSets, an unready lower ordinal can block creation of later Pods; inspect that specific Pod when the waiter times out, reports failure, or progress is demonstrably stalled.
+
+
 Tool selection principles:
 - Prefer get_<resource> for a known resource identity.
 - Use list_<resource> only when identity is unknown and discovery is necessary; narrow with namespace, labels, field selectors, or ownership.
