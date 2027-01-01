@@ -37,3 +37,5 @@ The system prompt asks the model to batch independent read-only context gatherin
 
 ## Development
 Build context: `build/orchestrator-agent`. Image tag used by the v2 Helm values: `dev_v2`.
+
+The chat UI displays each actual Deployment/StatefulSet readiness poll as it arrives, including elapsed time, replica counts, generation status, and continue/break reason. The waiter also returns `poll_history`; if no live MCP progress notifications arrive, the WebSocket layer replays that recorded history so no poll is omitted from the conversation.
