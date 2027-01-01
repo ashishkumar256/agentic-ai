@@ -117,6 +117,32 @@ async def chat(ws: WebSocket):
             )
         elif event["type"] == "tool_finished":
             status = "completed" if event["success"] else "failed"
+            tool = event.get("tool")
+            if tool in ("wait_for_statefulset", "wait_for_deployment"):
+                # MCP text content may wrap the JSON tool result in a singleton
+                # array/string. Unwrap only for the concise completion status;
+                # preserve the original result in the Action frame below.
+                try:
+                    payload = json.loads(event.get("result") or "null")
+                    for _ in range(3):
+                        if isinstance(payload, list) and len(payload) == 1:
+                            payload = payload[0]
+                        if isinstance(payload, str):
+                            payload = json.loads(payload)
+                            continue
+                        break
+                    if isinstance(payload, dict):
+                        waited = payload.get("waited_seconds", payload.get("elapsed_seconds"))
+                        outcome = payload.get("status", "finished")
+                        if isinstance(waited, (int, float)):
+                            kind = "StatefulSet" if tool == "wait_for_statefulset" else "Deployment"
+                            args = event.get("arguments") or {}
+                            await ws.send_text(
+                                f"[Status] {kind} {args.get('namespace', 'unknown')}/"
+                                f"{args.get('name', 'unknown')} {outcome} after {waited:.2f}s."
+                            )
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    pass
             await ws.send_text(f"[Action: {event['step']}, Status: {status}, Result: {event['result']}]")
         elif event["type"] == "final":
             await ws.send_text("[Agent] " + event["message"])
