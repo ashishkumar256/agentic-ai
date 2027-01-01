@@ -92,7 +92,21 @@ async def chat(ws: WebSocket):
 
     async def progress(event):
         if event["type"] == "tool_started":
-            await ws.send_text(f"[Status] Executing {event['tool']}...")
+            tool = event["tool"]
+            args = event.get("arguments") or {}
+            if tool == "wait_for_statefulset":
+                await ws.send_text(
+                    f"[Status] Monitoring StatefulSet {args.get('namespace', 'unknown')}/{args.get('name', 'unknown')}: "
+                    f"checking every {args.get('interval_seconds', 5)}s, timeout {args.get('timeout_seconds', 120)}s. "
+                    "You can keep this chat open; diagnostics will run automatically if a terminal failure or timeout occurs."
+                )
+            elif tool == "wait_for_deployment":
+                await ws.send_text(
+                    f"[Status] Monitoring Deployment {args.get('namespace', 'unknown')}/{args.get('name', 'unknown')}: "
+                    f"checking every {args.get('interval_seconds', 5)}s, timeout {args.get('timeout_seconds', 120)}s."
+                )
+            else:
+                await ws.send_text(f"[Status] Executing {tool}...")
         elif event["type"] == "tool_finished":
             status = "completed" if event["success"] else "failed"
             await ws.send_text(f"[Action: {event['step']}, Status: {status}, Result: {event['result']}]")
