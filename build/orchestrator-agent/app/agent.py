@@ -137,6 +137,7 @@ class Agent:
             async def execute(call, args, parse_error):
                 nonlocal step
                 step += 1
+                progress_count = 0
                 name = call.function.name
                 if parse_error:
                     result = json.dumps({"ok": False, "error": parse_error})
@@ -169,6 +170,8 @@ class Agent:
                         await progress({"type": "tool_started", "tool": name, "arguments": args, "step": step})
                     try:
                         async def forward_tool_progress(notification):
+                            nonlocal progress_count
+                            progress_count += 1
                             if progress:
                                 await progress({
                                     "type": "tool_progress",
@@ -188,7 +191,7 @@ class Agent:
                         success = False
                 executions.append({"tool": name, "arguments": args, "success": success, "result": result[:1800]})
                 if progress:
-                    await progress({"type": "tool_finished", "tool": name, "arguments": args, "step": step, "success": success, "result": result})
+                    await progress({"type": "tool_finished", "tool": name, "arguments": args, "step": step, "success": success, "result": result, "progress_count": progress_count})
                 return result
 
             read_calls=[item for item in calls if item[0].function.name.startswith(("get_","list_"))]
