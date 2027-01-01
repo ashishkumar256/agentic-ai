@@ -121,18 +121,23 @@ class MCPConnection:
         safe_arguments=normalize_arguments(schema,arguments)
         started = time.monotonic()
         try:
+            is_waiter = name in ("wait_for_statefulset", "wait_for_deployment")
+            read_timeout = settings.mcp_waiter_timeout_seconds if is_waiter else None
             if on_progress is not None:
-                async def handle_progress(notification):
+                async def handle_progress(progress_value, total, message):
                     await on_progress({
-                        "progress": getattr(notification, "progress", None),
-                        "total": getattr(notification, "total", None),
-                        "message": getattr(notification, "message", None),
+                        "progress": progress_value,
+                        "total": total,
+                        "message": message,
                     })
                 result=await self.session.call_tool(
-                    name,safe_arguments,progress_callback=handle_progress
+                    name, safe_arguments, read_timeout_seconds=read_timeout,
+                    progress_callback=handle_progress,
                 )
             else:
-                result=await self.session.call_tool(name,safe_arguments)
+                result=await self.session.call_tool(
+                    name, safe_arguments, read_timeout_seconds=read_timeout
+                )
         except Exception as exc:
             logger.exception(
                 "service_request_failed service=kubernetes-mcp operation=call_tool "
