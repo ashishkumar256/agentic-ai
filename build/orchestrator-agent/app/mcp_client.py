@@ -2,6 +2,7 @@ import copy
 import json
 import logging
 import time
+from datetime import timedelta
 from urllib.parse import urlsplit
 from contextlib import AsyncExitStack
 from typing import Any
@@ -78,7 +79,7 @@ class MCPConnection:
         started = time.monotonic()
         try:
             read_stream,write_stream,_=await self.stack.enter_async_context(
-                streamablehttp_client(settings.kubernetes_mcp_url,timeout=settings.mcp_timeout_seconds)
+                streamablehttp_client(settings.kubernetes_mcp_url,timeout=timedelta(seconds=settings.mcp_timeout_seconds))
             )
             self.session=await self.stack.enter_async_context(ClientSession(read_stream,write_stream))
             await self.session.initialize()
@@ -87,7 +88,7 @@ class MCPConnection:
             logger.exception(
                 "service_request_failed service=kubernetes-mcp operation=connect_and_discover_tools "
                 "endpoint=%s timeout_seconds=%d duration_ms=%d error_type=%s reason=%s",
-                _endpoint_host(settings.kubernetes_mcp_url), read_timeout or settings.mcp_timeout_seconds,
+                _endpoint_host(settings.kubernetes_mcp_url), settings.mcp_timeout_seconds,
                 int((time.monotonic() - started) * 1000), type(exc).__name__, str(exc),
             )
             await self.stack.aclose()
@@ -131,18 +132,18 @@ class MCPConnection:
                         "message": message,
                     })
                 result=await self.session.call_tool(
-                    name, safe_arguments, read_timeout_seconds=read_timeout,
+                    name, safe_arguments, read_timeout_seconds=timedelta(seconds=read_timeout) if read_timeout else None,
                     progress_callback=handle_progress,
                 )
             else:
                 result=await self.session.call_tool(
-                    name, safe_arguments, read_timeout_seconds=read_timeout
+                    name, safe_arguments, read_timeout_seconds=timedelta(seconds=read_timeout) if read_timeout else None
                 )
         except Exception as exc:
             logger.exception(
                 "service_request_failed service=kubernetes-mcp operation=call_tool "
                 "tool=%s endpoint=%s timeout_seconds=%d duration_ms=%d error_type=%s reason=%s",
-                name, _endpoint_host(settings.kubernetes_mcp_url), settings.mcp_timeout_seconds,
+                name, _endpoint_host(settings.kubernetes_mcp_url), read_timeout or settings.mcp_timeout_seconds,
                 int((time.monotonic() - started) * 1000), type(exc).__name__, str(exc),
             )
             raise
