@@ -171,6 +171,64 @@ def wait_for_deployment(name: str, namespace: str, interval_seconds: int = 5, ti
 
 
 @mcp.tool()
+def wait_for_statefulset(name: str, namespace: str, interval_seconds: int = 5, timeout_seconds: int = 120) -> dict:
+    """Wait for one StatefulSet's current desired replicas to become ready. Respects rolling-update partition and OnDelete strategy."""
+    import time
+    if not 1 <= interval_seconds <= 30:
+        return {"ok": False, "error": "interval_seconds must be between 1 and 30"}
+    if not 1 <= timeout_seconds <= 120:
+        return {"ok": False, "error": "timeout_seconds must be between 1 and 120"}
+    started = time.monotonic()
+    deadline = started + timeout_seconds
+    poll_count = 0
+    while True:
+        sts = _get(apps, "read_namespaced_stateful_set", name, namespace)
+        if sts is None:
+            return {"status": "NotFound", "ready": False, "terminal": True,
+                    "namespace": namespace, "statefulset": name, "reason": "StatefulSetNotFound",
+                    "elapsed_seconds": round(time.monotonic() - started, 2)}
+        poll_count += 1
+        spec, status = sts.spec, sts.status
+        desired = spec.replicas if spec.replicas is not None else 1
+        generation = sts.metadata.generation or 0
+        observed = status.observed_generation or 0
+        ready = status.ready_replicas or 0
+        current = status.current_replicas or 0
+        updated = status.updated_replicas or 0
+        strategy = spec.update_strategy
+        strategy_type = strategy.type if strategy and strategy.type else "RollingUpdate"
+        rolling = strategy.rolling_update if strategy else None
+        partition = (rolling.partition or 0) if rolling else 0
+        expected_updated = max(desired - partition, 0)
+        updated_check_required = strategy_type != "OnDelete"
+        result = {
+            "namespace": namespace, "statefulset": name, "desired_replicas": desired,
+            "ready_replicas": ready, "current_replicas": current, "updated_replicas": updated,
+            "expected_updated_replicas": expected_updated if updated_check_required else None,
+            "update_strategy": strategy_type, "partition": partition,
+            "generation": generation, "observed_generation": observed,
+            "conditions": [_out(c) for c in (getattr(status, "conditions", None) or [])],
+            "poll_count": poll_count, "elapsed_seconds": round(time.monotonic() - started, 2),
+        }
+        ready_enough = (
+            observed >= generation
+            and ready >= desired
+            and current >= desired
+            and (not updated_check_required or updated >= expected_updated)
+        )
+        if ready_enough:
+            result.update({"status": "Ready", "ready": True, "terminal": True,
+                           "reason": "StatefulSetReady"})
+            return result
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            result.update({"status": "TimedOut", "ready": False, "terminal": True,
+                           "reason": "StatefulSetReadinessTimeout"})
+            return result
+        time.sleep(min(interval_seconds, remaining))
+
+
+@mcp.tool()
 def get_sts(name: str, namespace: str) -> dict:
     """Get one named StatefulSet's rollout status and replica counts. Does not list other StatefulSets."""
     obj=_get(apps,"read_namespaced_stateful_set",name,namespace)
@@ -432,13 +490,23 @@ def get_pod_logs(name: str, namespace: str, container: str = "", tail_lines: int
     return {"pod":name,"namespace":namespace,"container":selected_container or None,"previous":previous,"truncated":truncated,"logs":logs}
 
 @mcp.tool()
-def get_resource_events(kind: str, name: str, namespace: str) -> dict:
-    """Get recent Events for one named Kubernetes resource. Returns only events whose involvedObject matches the resource kind and name."""
+def get_resource_events(resource_kind: str, resource_name: str, namespace: str) -> dict:
+    """Get recent Events for exactly one named Kubernetes resource. Always specify resource_kind (Pod, StatefulSet, Deployment, ReplicaSet, PVC, PV, etc.), resource_name, and namespace. Events are never silently aggregated across related resources."""
     try:
-        events=core.list_namespaced_event(namespace, field_selector=f"involvedObject.kind={kind},involvedObject.name={name}", limit=50)
-        return {"kind":kind,"name":name,"namespace":namespace,"events":[{"type":e.type,"reason":e.reason,"message":e.message,"count":e.count,"last_timestamp":str(e.last_timestamp or e.event_time or e.metadata.creation_timestamp)} for e in events.items]}
+        selector = f"involvedObject.kind={resource_kind},involvedObject.name={resource_name}"
+        events=core.list_namespaced_event(namespace, field_selector=selector, limit=50)
+        return {
+            "resource": {"kind": resource_kind, "name": resource_name, "namespace": namespace},
+            "event_scope": "exact_resource_only",
+            "events": [
+                {"type":e.type,"reason":e.reason,"message":e.message,"count":e.count,
+                 "last_timestamp":str(e.last_timestamp or e.event_time or e.metadata.creation_timestamp)}
+                for e in events.items
+            ],
+        }
     except ApiException as exc:
-        return {"ok":False,"error":f"Unable to fetch events: {exc.reason}","status":exc.status}
+        return {"ok":False,"resource":{"kind":resource_kind,"name":resource_name,"namespace":namespace},
+                "error":f"Unable to fetch Events for {resource_kind}/{resource_name}: {exc.reason}","status":exc.status}
 
 @mcp.tool()
 def list_node(label_selector: str = "", limit: int = 50) -> dict:
