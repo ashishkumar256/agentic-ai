@@ -66,3 +66,21 @@ def test_statefulset_waiter_checks_generation_and_replica_readiness():
     assert "current >= desired" in source
     assert "expected_updated" in source
     assert 'strategy_type != "OnDelete"' in source
+
+
+def test_statefulset_waiter_breaks_for_terminal_conditions_and_returns_failure_context():
+    source=(Path(__file__).parents[1]/"server.py").read_text()
+    assert "def _statefulset_condition_decision(" in source
+    assert 'condition_type == "Progressing" and condition_status == "False" and reason == "ProgressDeadlineExceeded"' in source
+    assert 'condition_type == "ReplicaFailure" and condition_status == "True" and reason == "FailedCreate"' in source
+    assert '"PermanentReplicaCreationFailure"' in source
+    assert '"failure_condition"' in source
+    assert '"statefulset_events"' in source
+
+
+def test_statefulset_waiter_does_not_treat_transient_conditions_as_terminal():
+    source=(Path(__file__).parents[1]/"server.py").read_text()
+    decision=source.split("def _statefulset_condition_decision(",1)[1].split("@mcp.tool()",1)[0]
+    assert '"break_polling": False' in decision
+    assert 'permanent_markers' in decision
+    assert '"TimedOut"' in source
