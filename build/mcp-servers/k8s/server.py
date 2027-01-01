@@ -170,9 +170,34 @@ def wait_for_deployment(name: str, namespace: str, interval_seconds: int = 5, ti
         time.sleep(min(interval_seconds, remaining))
 
 
+def _statefulset_condition_decision(conditions) -> dict:
+    serialized = [_out(condition) for condition in (conditions or [])]
+    for condition in serialized:
+        condition_type = condition.get("type")
+        condition_status = str(condition.get("status"))
+        reason = condition.get("reason")
+        message = str(condition.get("message") or "")
+        if condition_type == "Progressing" and condition_status == "False" and reason == "ProgressDeadlineExceeded":
+            return {"break_polling": True, "classification": "ProgressDeadlineExceeded",
+                    "condition_type": condition_type, "condition_status": condition_status,
+                    "condition_reason": reason, "condition_message": message, "conditions": serialized}
+        if condition_type == "ReplicaFailure" and condition_status == "True" and reason == "FailedCreate":
+            lower_message = message.lower()
+            permanent_markers = ("forbidden", "exceeded quota", "limitrange", "maximum memory",
+                                 "maximum cpu", "not permitted", "not allowed", "invalid",
+                                 "denied", "immutable")
+            if any(marker in lower_message for marker in permanent_markers):
+                return {"break_polling": True, "classification": "PermanentReplicaCreationFailure",
+                        "condition_type": condition_type, "condition_status": condition_status,
+                        "condition_reason": reason, "condition_message": message, "conditions": serialized}
+    return {"break_polling": False, "classification": "Monitoring",
+            "condition_type": None, "condition_status": None,
+            "condition_reason": None, "condition_message": None, "conditions": serialized}
+
+
 @mcp.tool()
 def wait_for_statefulset(name: str, namespace: str, interval_seconds: int = 5, timeout_seconds: int = 120) -> dict:
-    """Wait for one StatefulSet's current desired replicas to become ready. Respects rolling-update partition and OnDelete strategy."""
+    """Wait for StatefulSet readiness; stop early for known permanent controller failures and return the failure condition."""
     import time
     if not 1 <= interval_seconds <= 30:
         return {"ok": False, "error": "interval_seconds must be between 1 and 30"}
@@ -201,15 +226,36 @@ def wait_for_statefulset(name: str, namespace: str, interval_seconds: int = 5, t
         partition = (rolling.partition or 0) if rolling else 0
         expected_updated = max(desired - partition, 0)
         updated_check_required = strategy_type != "OnDelete"
+        decision = _statefulset_condition_decision(getattr(status, "conditions", None))
         result = {
             "namespace": namespace, "statefulset": name, "desired_replicas": desired,
             "ready_replicas": ready, "current_replicas": current, "updated_replicas": updated,
             "expected_updated_replicas": expected_updated if updated_check_required else None,
             "update_strategy": strategy_type, "partition": partition,
             "generation": generation, "observed_generation": observed,
-            "conditions": [_out(c) for c in (getattr(status, "conditions", None) or [])],
-            "poll_count": poll_count, "elapsed_seconds": round(time.monotonic() - started, 2),
+            "conditions": decision["conditions"],
+            "polling_decision": {"break_polling": decision["break_polling"],
+                "condition_type": decision["condition_type"], "condition_status": decision["condition_status"],
+                "condition_reason": decision["condition_reason"]},
+            "poll_count": poll_count, "interval_seconds": interval_seconds,
+            "timeout_seconds": timeout_seconds,
+            "elapsed_seconds": round(time.monotonic() - started, 2),
         }
+        if decision["break_polling"]:
+            try:
+                events = core.list_namespaced_event(namespace,
+                    field_selector=f"involvedObject.kind=StatefulSet,involvedObject.name={name}", limit=20)
+                result["statefulset_events"] = [
+                    {"type": e.type, "reason": e.reason, "message": e.message, "count": e.count}
+                    for e in events.items
+                ]
+            except ApiException as exc:
+                result["events_error"] = f"{exc.status}: {exc.reason}"
+            result.update({"status": "Failed", "ready": False, "terminal": True,
+                "reason": decision["condition_reason"], "failure_classification": decision["classification"],
+                "failure_condition": {"type": decision["condition_type"], "status": decision["condition_status"],
+                                      "reason": decision["condition_reason"], "message": decision["condition_message"]}})
+            return result
         ready_enough = (
             observed >= generation
             and ready >= desired
@@ -218,12 +264,14 @@ def wait_for_statefulset(name: str, namespace: str, interval_seconds: int = 5, t
         )
         if ready_enough:
             result.update({"status": "Ready", "ready": True, "terminal": True,
-                           "reason": "StatefulSetReady"})
+                           "reason": "StatefulSetReady",
+                           "polling_decision": {"break_polling": True, "condition_reason": "ReplicaCountsSatisfied"}})
             return result
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             result.update({"status": "TimedOut", "ready": False, "terminal": True,
-                           "reason": "StatefulSetReadinessTimeout"})
+                           "reason": "StatefulSetReadinessTimeout",
+                           "polling_decision": {"break_polling": True, "condition_reason": "Timeout"}})
             return result
         time.sleep(min(interval_seconds, remaining))
 
