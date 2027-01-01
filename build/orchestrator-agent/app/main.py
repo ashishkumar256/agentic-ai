@@ -94,19 +94,27 @@ async def chat(ws: WebSocket):
         if event["type"] == "tool_started":
             tool = event["tool"]
             args = event.get("arguments") or {}
-            if tool == "wait_for_statefulset":
+            if tool in ("wait_for_statefulset", "wait_for_deployment"):
+                kind = "StatefulSet" if tool == "wait_for_statefulset" else "Deployment"
                 await ws.send_text(
-                    f"[Status] Monitoring StatefulSet {args.get('namespace', 'unknown')}/{args.get('name', 'unknown')}: "
-                    f"checking every {args.get('interval_seconds', 5)}s, timeout {args.get('timeout_seconds', 120)}s. "
-                    "You can keep this chat open; diagnostics will run automatically if a terminal failure or timeout occurs."
-                )
-            elif tool == "wait_for_deployment":
-                await ws.send_text(
-                    f"[Status] Monitoring Deployment {args.get('namespace', 'unknown')}/{args.get('name', 'unknown')}: "
-                    f"checking every {args.get('interval_seconds', 5)}s, timeout {args.get('timeout_seconds', 120)}s."
+                    f"[Status] Starting live {kind} polling for "
+                    f"{args.get('namespace', 'unknown')}/{args.get('name', 'unknown')}..."
                 )
             else:
                 await ws.send_text(f"[Status] Executing {tool}...")
+        elif event["type"] == "tool_progress":
+            tool = event.get("tool")
+            args = event.get("arguments") or {}
+            kind = "StatefulSet" if tool == "wait_for_statefulset" else "Deployment"
+            poll = event.get("progress", "?")
+            total = event.get("total")
+            poll_label = f"Poll {poll}/{total}" if total is not None else f"Poll {poll}"
+            namespace = args.get("namespace", "unknown")
+            name = args.get("name", "unknown")
+            details = event.get("message") or "Replica status updated"
+            await ws.send_text(
+                f"[Status] {poll_label} · {kind} {namespace}/{name} · {details}"
+            )
         elif event["type"] == "tool_finished":
             status = "completed" if event["success"] else "failed"
             await ws.send_text(f"[Action: {event['step']}, Status: {status}, Result: {event['result']}]")
