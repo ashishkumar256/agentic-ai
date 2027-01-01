@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     groq_temperature: float = 0.1
     kubernetes_mcp_url: str = "http://k8s-mcp-server:8001/mcp"
     mcp_timeout_seconds: int = 30
+    mcp_waiter_timeout_seconds: int = 150
     rag_enabled: bool = False
     rag_url: str = ""
     rag_timeout_seconds: int = 30
