@@ -132,6 +132,7 @@ async def wait_for_deployment(name: str, namespace: str, ctx: Context, interval_
     started = time.monotonic()
     deadline = started + timeout_seconds
     poll_count = 0
+    poll_history = []
     while True:
         deployment = _get(apps, "read_namespaced_deployment", name, namespace)
         if deployment is None:
@@ -145,20 +146,33 @@ async def wait_for_deployment(name: str, namespace: str, ctx: Context, interval_
         generation, observed = deployment.metadata.generation or 0, status.observed_generation or 0
         ready, available, updated = status.ready_replicas or 0, status.available_replicas or 0, status.updated_replicas or 0
         decision = _deployment_condition_decision(status.conditions)
+        will_be_ready = (observed >= generation and ready >= desired and available >= desired and updated >= desired)
+        elapsed = round(time.monotonic() - started, 2)
+        poll_record = {
+            "poll": poll_count, "elapsed_seconds": elapsed,
+            "desired_replicas": desired, "ready_replicas": ready,
+            "available_replicas": available, "updated_replicas": updated,
+            "generation": generation, "observed_generation": observed,
+            "decision": "break" if decision["break_polling"] or will_be_ready else "continue",
+            "reason": decision.get("condition_reason") if decision["break_polling"] else ("ReplicaCountsSatisfied" if will_be_ready else "ReadinessPending"),
+        }
+        poll_history.append(poll_record)
         result = {
             "namespace": namespace, "deployment": name, "desired_replicas": desired,
             "ready_replicas": ready, "available_replicas": available, "updated_replicas": updated,
             "generation": generation, "observed_generation": observed,
             "conditions": decision["conditions"], "poll_count": poll_count,
             "elapsed_seconds": round(time.monotonic() - started, 2),
-            "waited_seconds": round(time.monotonic() - started, 2),
+            "waited_seconds": elapsed,
+            "poll_history": poll_history,
         }
         if ctx is not None:
             await ctx.report_progress(
                 progress=poll_count,
                 total=max(1, (timeout_seconds + interval_seconds - 1) // interval_seconds + 1),
-                message=(f"ready={ready}/{desired}, available={available}/{desired}, "
-                         f"updated={updated}/{desired}, observed_generation={observed}/{generation}"),
+                message=(f"elapsed={elapsed:.2f}s, ready={ready}/{desired}, available={available}/{desired}, "
+                         f"updated={updated}/{desired}, generation={observed}/{generation}, "
+                         f"decision={poll_record['decision']} ({poll_record['reason']})"),
             )
         if decision["break_polling"]:
             events = core.list_namespaced_event(namespace,
@@ -168,7 +182,7 @@ async def wait_for_deployment(name: str, namespace: str, ctx: Context, interval_
                 "polling_decision": {k: decision[k] for k in ("break_polling", "condition_type", "condition_status", "condition_reason")},
                 "deployment_events": [{"type": e.type, "reason": e.reason, "message": e.message, "count": e.count} for e in events.items]})
             return result
-        if observed >= generation and ready >= desired and available >= desired and updated >= desired:
+        if will_be_ready:
             result.update({"status": "Ready", "ready": True, "terminal": True, "reason": "DeploymentReady",
                 "polling_decision": {"break_polling": True, "condition_type": None, "condition_status": None, "condition_reason": "ReplicaCountsSatisfied"}})
             return result
@@ -217,6 +231,7 @@ async def wait_for_statefulset(name: str, namespace: str, ctx: Context, interval
     started = time.monotonic()
     deadline = started + timeout_seconds
     poll_count = 0
+    poll_history = []
     while True:
         sts = _get(apps, "read_namespaced_stateful_set", name, namespace)
         if sts is None:
@@ -239,6 +254,19 @@ async def wait_for_statefulset(name: str, namespace: str, ctx: Context, interval
         expected_updated = max(desired - partition, 0)
         updated_check_required = strategy_type != "OnDelete"
         decision = _statefulset_condition_decision(getattr(status, "conditions", None))
+        will_be_ready = (observed >= generation and ready >= desired and current >= desired
+                         and (not updated_check_required or updated >= expected_updated))
+        elapsed = round(time.monotonic() - started, 2)
+        poll_record = {
+            "poll": poll_count, "elapsed_seconds": elapsed,
+            "desired_replicas": desired, "ready_replicas": ready,
+            "current_replicas": current, "updated_replicas": updated,
+            "expected_updated_replicas": expected_updated if updated_check_required else None,
+            "generation": generation, "observed_generation": observed,
+            "decision": "break" if decision["break_polling"] or will_be_ready else "continue",
+            "reason": decision["condition_reason"] if decision["break_polling"] else ("ReplicaCountsSatisfied" if will_be_ready else "ReadinessPending"),
+        }
+        poll_history.append(poll_record)
         result = {
             "namespace": namespace, "statefulset": name, "desired_replicas": desired,
             "ready_replicas": ready, "current_replicas": current, "updated_replicas": updated,
@@ -251,16 +279,17 @@ async def wait_for_statefulset(name: str, namespace: str, ctx: Context, interval
                 "condition_reason": decision["condition_reason"]},
             "poll_count": poll_count, "interval_seconds": interval_seconds,
             "timeout_seconds": timeout_seconds,
-            "elapsed_seconds": round(time.monotonic() - started, 2),
-            "waited_seconds": round(time.monotonic() - started, 2),
+            "elapsed_seconds": elapsed,
+            "waited_seconds": elapsed,
+            "poll_history": poll_history,
         }
         if ctx is not None:
             await ctx.report_progress(
                 progress=poll_count,
                 total=max(1, (timeout_seconds + interval_seconds - 1) // interval_seconds + 1),
-                message=(f"ready={ready}/{desired}, current={current}/{desired}, "
+                message=(f"elapsed={elapsed:.2f}s, ready={ready}/{desired}, current={current}/{desired}, "
                          f"updated={updated}/{expected_updated if updated_check_required else desired}, "
-                         f"observed_generation={observed}/{generation}"),
+                         f"generation={observed}/{generation}, decision={poll_record['decision']} ({poll_record['reason']})"),
             )
         if decision["break_polling"]:
             try:
@@ -277,12 +306,7 @@ async def wait_for_statefulset(name: str, namespace: str, ctx: Context, interval
                 "failure_condition": {"type": decision["condition_type"], "status": decision["condition_status"],
                                       "reason": decision["condition_reason"], "message": decision["condition_message"]}})
             return result
-        ready_enough = (
-            observed >= generation
-            and ready >= desired
-            and current >= desired
-            and (not updated_check_required or updated >= expected_updated)
-        )
+        ready_enough = will_be_ready
         if ready_enough:
             result.update({"status": "Ready", "ready": True, "terminal": True,
                            "reason": "StatefulSetReady",
