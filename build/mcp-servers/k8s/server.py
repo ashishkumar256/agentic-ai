@@ -4,7 +4,7 @@ from kubernetes import client, config
 from kubernetes.client.exceptions import ApiException
 from kubernetes.config.config_exception import ConfigException
 from kubernetes.dynamic import DynamicClient
-from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp import FastMCP, Context
 from mcp.server.fastmcp.server import Settings
 from mcp.server.transport_security import TransportSecuritySettings
 
@@ -121,8 +121,9 @@ def get_deploy(name: str, namespace: str) -> dict:
             "updated_replicas":s.updated_replicas or 0,"conditions":[_out(x) for x in (s.conditions or [])]}
 
 @mcp.tool()
-def wait_for_deployment(name: str, namespace: str, interval_seconds: int = 5, timeout_seconds: int = 120) -> dict:
-    """Wait for one Deployment's current desired replicas to become ready. Stops for known terminal conditions and returns full conditions."""
+async def wait_for_deployment(name: str, namespace: str, interval_seconds: int = 5, timeout_seconds: int = 120, ctx: Context = None) -> dict:
+    """Wait for Deployment readiness and stream each real replica-status poll to the MCP client."""
+    import asyncio
     import time
     if not 1 <= interval_seconds <= 30:
         return {"ok": False, "error": "interval_seconds must be between 1 and 30"}
@@ -150,6 +151,13 @@ def wait_for_deployment(name: str, namespace: str, interval_seconds: int = 5, ti
             "conditions": decision["conditions"], "poll_count": poll_count,
             "elapsed_seconds": round(time.monotonic() - started, 2),
         }
+        if ctx is not None:
+            await ctx.report_progress(
+                progress=poll_count,
+                total=max(1, (timeout_seconds + interval_seconds - 1) // interval_seconds + 1),
+                message=(f"ready={ready}/{desired}, available={available}/{desired}, "
+                         f"updated={updated}/{desired}, observed_generation={observed}/{generation}"),
+            )
         if decision["break_polling"]:
             events = core.list_namespaced_event(namespace,
                 field_selector=f"involvedObject.kind=Deployment,involvedObject.name={name}", limit=20)
@@ -167,7 +175,7 @@ def wait_for_deployment(name: str, namespace: str, interval_seconds: int = 5, ti
             result.update({"status": "TimedOut", "ready": False, "terminal": True, "reason": "DeploymentReadinessTimeout",
                 "polling_decision": {"break_polling": True, "condition_type": None, "condition_status": None, "condition_reason": "Timeout"}})
             return result
-        time.sleep(min(interval_seconds, remaining))
+        await asyncio.sleep(min(interval_seconds, remaining))
 
 
 def _statefulset_condition_decision(conditions) -> dict:
@@ -196,8 +204,9 @@ def _statefulset_condition_decision(conditions) -> dict:
 
 
 @mcp.tool()
-def wait_for_statefulset(name: str, namespace: str, interval_seconds: int = 5, timeout_seconds: int = 120) -> dict:
-    """Wait for StatefulSet readiness; stop early for known permanent controller failures and return the failure condition."""
+async def wait_for_statefulset(name: str, namespace: str, interval_seconds: int = 5, timeout_seconds: int = 120, ctx: Context = None) -> dict:
+    """Wait for StatefulSet readiness and stream each real replica-status poll to the MCP client."""
+    import asyncio
     import time
     if not 1 <= interval_seconds <= 30:
         return {"ok": False, "error": "interval_seconds must be between 1 and 30"}
@@ -241,6 +250,14 @@ def wait_for_statefulset(name: str, namespace: str, interval_seconds: int = 5, t
             "timeout_seconds": timeout_seconds,
             "elapsed_seconds": round(time.monotonic() - started, 2),
         }
+        if ctx is not None:
+            await ctx.report_progress(
+                progress=poll_count,
+                total=max(1, (timeout_seconds + interval_seconds - 1) // interval_seconds + 1),
+                message=(f"ready={ready}/{desired}, current={current}/{desired}, "
+                         f"updated={updated}/{expected_updated if updated_check_required else desired}, "
+                         f"observed_generation={observed}/{generation}"),
+            )
         if decision["break_polling"]:
             try:
                 events = core.list_namespaced_event(namespace,
@@ -273,7 +290,7 @@ def wait_for_statefulset(name: str, namespace: str, interval_seconds: int = 5, t
                            "reason": "StatefulSetReadinessTimeout",
                            "polling_decision": {"break_polling": True, "condition_reason": "Timeout"}})
             return result
-        time.sleep(min(interval_seconds, remaining))
+        await asyncio.sleep(min(interval_seconds, remaining))
 
 
 @mcp.tool()
