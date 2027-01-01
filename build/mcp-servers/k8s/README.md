@@ -43,7 +43,7 @@ Unknown conditions are returned but do not independently stop polling. Success r
 
 ## Workload monitoring and diagnostics
 
-After applying a Deployment, call `wait_for_deployment(name, namespace)`. After applying a StatefulSet, call `wait_for_statefulset(name, namespace)`. These tools poll the workload controller directly (5-second default interval, maximum 120-second deadline) and return a final readiness, timeout, or failure result. Do not call `get_workload_pods` on every poll.
+After applying a Deployment, call `wait_for_deployment(name, namespace)`. After applying a StatefulSet, call `wait_for_statefulset(name, namespace)`. These tools poll the workload controller directly (5-second default interval, maximum 120-second deadline) and return a final readiness, timeout, or failure result. Do not call `get_workload_pods` on every poll. Each actual poll is also emitted as an MCP progress notification with the poll number and current ready/current/updated/available replica counts; the orchestrator forwards those notifications to the chat UI immediately. These are live controller reads, not synthetic timer updates.
 
 For StatefulSets, readiness checks include the latest desired replica count, observed generation, ready replicas, and current replicas. RollingUpdate partition is respected when checking updated replicas; OnDelete strategy does not require updated replicas to reach the desired count.
 
