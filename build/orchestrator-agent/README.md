@@ -13,6 +13,8 @@ The Orchestrator Agent receives natural-language requests over HTTP or WebSocket
 - `GROQ_BASE_URL` (default `https://api.groq.com/openai/v1`)
 - `GROQ_MODEL` (default `openai/gpt-oss-120b`)
 - `KUBERNETES_MCP_URL` (default `http://k8s-mcp-server:8000/mcp`)
+- `MCP_TIMEOUT_SECONDS` (default 30; Streamable HTTP connection/request timeout)
+- `MCP_WAITER_TIMEOUT_SECONDS` (default 150; read timeout for Deployment/StatefulSet wait tools, above their 120-second deadline)
 - `MAX_TOOL_ROUNDS` (default 20)
 - `MAX_TOOL_RESULT_CHARS` (default 6000)
 
@@ -28,7 +30,7 @@ Connection and request failures are logged with structured key/value context ide
 - `POST /v1/agent/run`
 - `WS /ws/chat`, accepting JSON `{"message":"..."}` and raw `y`/`n` for pending approvals.
 
-The WebSocket keeps bounded user/assistant history. Tool transcripts are scoped to a run to avoid carrying large diagnostic outputs into unrelated requests. Approval is handled concurrently with the agent task so raw y/n replies are received while execution is paused.
+The WebSocket keeps bounded user/assistant history. Tool transcripts are scoped to a run to avoid carrying large diagnostic outputs into unrelated requests. Approval is handled concurrently with the agent task so raw y/n replies are received while execution is paused. Deployment and StatefulSet wait tools stream each real Kubernetes poll through MCP progress notifications; the orchestrator forwards poll number and replica/generation counts as WebSocket status frames.
 
 ## Safety and planning
 The system prompt asks the model to batch independent read-only context gathering, plan after observing facts, adapt to errors, and verify the outcome. The application enforces approval for tools not named `get_*` or `list_*`. This initial classification is deliberately conservative but should be replaced by MCP tool annotations / an explicit policy registry before introducing additional MCP servers.
