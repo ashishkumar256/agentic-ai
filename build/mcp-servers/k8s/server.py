@@ -153,8 +153,8 @@ async def wait_for_deployment(name: str, namespace: str, ctx: Context, interval_
             "desired_replicas": desired, "ready_replicas": ready,
             "available_replicas": available, "updated_replicas": updated,
             "generation": generation, "observed_generation": observed,
-            "decision": "break" if decision["break_polling"] or will_be_ready else "continue",
-            "reason": decision.get("condition_reason") if decision["break_polling"] else ("ReplicaCountsSatisfied" if will_be_ready else "ReadinessPending"),
+            "decision": "break" if decision["break_polling"] or will_be_ready or elapsed >= timeout_seconds else "continue",
+            "reason": decision.get("condition_reason") if decision["break_polling"] else ("ReplicaCountsSatisfied" if will_be_ready else ("Timeout" if elapsed >= timeout_seconds else "ReadinessPending")),
         }
         poll_history.append(poll_record)
         result = {
@@ -162,7 +162,7 @@ async def wait_for_deployment(name: str, namespace: str, ctx: Context, interval_
             "ready_replicas": ready, "available_replicas": available, "updated_replicas": updated,
             "generation": generation, "observed_generation": observed,
             "conditions": decision["conditions"], "poll_count": poll_count,
-            "elapsed_seconds": round(time.monotonic() - started, 2),
+            "elapsed_seconds": elapsed,
             "waited_seconds": elapsed,
             "poll_history": poll_history,
         }
@@ -263,8 +263,8 @@ async def wait_for_statefulset(name: str, namespace: str, ctx: Context, interval
             "current_replicas": current, "updated_replicas": updated,
             "expected_updated_replicas": expected_updated if updated_check_required else None,
             "generation": generation, "observed_generation": observed,
-            "decision": "break" if decision["break_polling"] or will_be_ready else "continue",
-            "reason": decision["condition_reason"] if decision["break_polling"] else ("ReplicaCountsSatisfied" if will_be_ready else "ReadinessPending"),
+            "decision": "break" if decision["break_polling"] or will_be_ready or elapsed >= timeout_seconds else "continue",
+            "reason": decision["condition_reason"] if decision["break_polling"] else ("ReplicaCountsSatisfied" if will_be_ready else ("Timeout" if elapsed >= timeout_seconds else "ReadinessPending")),
         }
         poll_history.append(poll_record)
         result = {
