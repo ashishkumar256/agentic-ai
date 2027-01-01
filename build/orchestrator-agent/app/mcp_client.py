@@ -155,7 +155,7 @@ class MCPConnection:
         while True:
             raw = await self.call(read_tool, {"name": resource_name, "namespace": namespace})
             snapshot = decode(raw)
-            if not isinstance(snapshot, dict) or snapshot.get("ok") is False:
+            if not isinstance(snapshot, dict) or snapshot.get("ok") is False or snapshot.get("exists") is False:
                 elapsed = round(time.monotonic() - started, 2)
                 return json.dumps({
                     "status": "NotFound", "ready": False, "terminal": True,
