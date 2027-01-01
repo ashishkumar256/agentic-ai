@@ -132,14 +132,46 @@ async def chat(ws: WebSocket):
                             continue
                         break
                     if isinstance(payload, dict):
+                        kind = "StatefulSet" if tool == "wait_for_statefulset" else "Deployment"
+                        args = event.get("arguments") or {}
+                        identity = (
+                            f"{kind} {args.get('namespace', 'unknown')}/"
+                            f"{args.get('name', 'unknown')}"
+                        )
+                        # Normally each poll arrives live through MCP progress
+                        # notifications. If the transport/server did not deliver
+                        # any notifications, replay the recorded real poll history
+                        # so the UI still shows every check after the waiter returns.
+                        poll_history = payload.get("poll_history") or []
+                        if event.get("progress_count", 0) == 0:
+                            for record in poll_history:
+                                poll = record.get("poll", "?")
+                                elapsed = record.get("elapsed_seconds", 0)
+                                ready = record.get("ready_replicas", 0)
+                                desired = record.get("desired_replicas", 0)
+                                updated = record.get("updated_replicas", 0)
+                                current = record.get("current_replicas")
+                                available = record.get("available_replicas")
+                                generation = record.get("generation", 0)
+                                observed = record.get("observed_generation", 0)
+                                counts = f"ready={ready}/{desired}"
+                                if current is not None:
+                                    counts += f", current={current}/{desired}"
+                                if available is not None:
+                                    counts += f", available={available}/{desired}"
+                                counts += f", updated={updated}"
+                                reason = record.get("reason", "ReadinessPending")
+                                decision = record.get("decision", "continue")
+                                await ws.send_text(
+                                    f"[Status] {identity} · Poll {poll} · {elapsed:.2f}s · "
+                                    f"{counts} · generation={observed}/{generation} · "
+                                    f"decision={decision} ({reason})"
+                                )
                         waited = payload.get("waited_seconds", payload.get("elapsed_seconds"))
                         outcome = payload.get("status", "finished")
                         if isinstance(waited, (int, float)):
-                            kind = "StatefulSet" if tool == "wait_for_statefulset" else "Deployment"
-                            args = event.get("arguments") or {}
                             await ws.send_text(
-                                f"[Status] {kind} {args.get('namespace', 'unknown')}/"
-                                f"{args.get('name', 'unknown')} {outcome} after {waited:.2f}s."
+                                f"[Status] {identity} {outcome} after {waited:.2f}s."
                             )
                 except (TypeError, ValueError, json.JSONDecodeError):
                     pass
