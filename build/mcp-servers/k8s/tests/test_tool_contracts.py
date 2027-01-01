@@ -113,3 +113,12 @@ def test_waiters_record_each_poll_for_ui_fallback():
         assert '"decision": "break"' in block
         assert '"decision": "continue"' in block
         assert "elapsed=" in block
+
+def test_single_workload_reads_expose_fields_needed_for_live_orchestrator_polling():
+    source=(Path(__file__).parents[1]/"server.py").read_text()
+    deployment=source.split("def get_deploy(",1)[1].split("@mcp.tool()",1)[0]
+    statefulset=source.split("def get_sts(",1)[1].split("@mcp.tool()",1)[0]
+    for block in (deployment,statefulset):
+        assert '"generation":obj.metadata.generation or 0' in block
+        assert '"observed_generation":s.observed_generation or 0' in block
+        assert '"conditions":[_out(x) for x in (s.conditions or [])]' in block
