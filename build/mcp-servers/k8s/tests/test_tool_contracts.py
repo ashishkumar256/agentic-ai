@@ -94,3 +94,11 @@ def test_waiters_emit_real_mcp_progress_for_each_poll():
         assert "await ctx.report_progress(" in block
         assert "progress=poll_count" in block
         assert "await asyncio.sleep(" in block
+
+
+def test_waiters_return_elapsed_wait_duration():
+    source=(Path(__file__).parents[1]/"server.py").read_text()
+    for name in ("wait_for_deployment","wait_for_statefulset"):
+        block=source.split(f"async def {name}(",1)[1].split("@mcp.tool()",1)[0]
+        assert '"waited_seconds"' in block
+        assert '"elapsed_seconds"' in block
