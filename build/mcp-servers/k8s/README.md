@@ -60,3 +60,12 @@ Always call `get_resource_events(resource_kind, resource_name, namespace)` with 
 - PV: `resource_kind="PersistentVolume", resource_name="pvc-123"` (no namespace)
 
 The response identifies the queried object and declares `event_scope="exact_resource_only"`. The tool does not silently combine Events from a controller and its children.
+
+
+### StatefulSet terminal-condition handling
+
+The StatefulSet waiter stops before the deadline for:
+- `Progressing=False / ProgressDeadlineExceeded`.
+- `ReplicaFailure=True / FailedCreate` only when its message indicates a permanent admission or policy rejection (for example, forbidden, quota/LimitRange exceeded, invalid, denied, or immutable).
+
+A `FailedCreate` condition without a recognized permanent cause remains under observation because some creation failures can recover. `Available=False / MinimumReplicasUnavailable`, missing conditions, and other unrecognized conditions do not independently stop polling. A terminal failure returns `failure_condition`, `failure_classification`, the complete conditions, and StatefulSet-associated Events; the agent then invokes `get_workload_diagnostics`. A timeout also triggers diagnostics. A Ready result does not.
