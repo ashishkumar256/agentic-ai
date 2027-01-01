@@ -135,9 +135,10 @@ async def wait_for_deployment(name: str, namespace: str, ctx: Context, interval_
     while True:
         deployment = _get(apps, "read_namespaced_deployment", name, namespace)
         if deployment is None:
+            waited = round(time.monotonic() - started, 2)
             return {"status": "NotFound", "ready": False, "terminal": True,
                     "namespace": namespace, "deployment": name, "reason": "DeploymentNotFound",
-                    "elapsed_seconds": round(time.monotonic() - started, 2)}
+                    "elapsed_seconds": waited, "waited_seconds": waited}
         poll_count += 1
         spec, status = deployment.spec, deployment.status
         desired = spec.replicas if spec.replicas is not None else 1
@@ -150,6 +151,7 @@ async def wait_for_deployment(name: str, namespace: str, ctx: Context, interval_
             "generation": generation, "observed_generation": observed,
             "conditions": decision["conditions"], "poll_count": poll_count,
             "elapsed_seconds": round(time.monotonic() - started, 2),
+            "waited_seconds": round(time.monotonic() - started, 2),
         }
         if ctx is not None:
             await ctx.report_progress(
@@ -218,9 +220,10 @@ async def wait_for_statefulset(name: str, namespace: str, ctx: Context, interval
     while True:
         sts = _get(apps, "read_namespaced_stateful_set", name, namespace)
         if sts is None:
+            waited = round(time.monotonic() - started, 2)
             return {"status": "NotFound", "ready": False, "terminal": True,
                     "namespace": namespace, "statefulset": name, "reason": "StatefulSetNotFound",
-                    "elapsed_seconds": round(time.monotonic() - started, 2)}
+                    "elapsed_seconds": waited, "waited_seconds": waited}
         poll_count += 1
         spec, status = sts.spec, sts.status
         desired = spec.replicas if spec.replicas is not None else 1
@@ -249,6 +252,7 @@ async def wait_for_statefulset(name: str, namespace: str, ctx: Context, interval
             "poll_count": poll_count, "interval_seconds": interval_seconds,
             "timeout_seconds": timeout_seconds,
             "elapsed_seconds": round(time.monotonic() - started, 2),
+            "waited_seconds": round(time.monotonic() - started, 2),
         }
         if ctx is not None:
             await ctx.report_progress(
