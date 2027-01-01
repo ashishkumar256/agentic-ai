@@ -13,8 +13,8 @@ A focused MCP server for Kubernetes operations. Tool schemas are the public cont
 - Workload monitoring: `wait_for_deployment`, `wait_for_statefulset` (5-second polling, maximum 120-second deadline, live desired-replica and generation checks)
 - Targeted reads: `get_ns`, `get_pod`, `get_deploy`, `get_sts`, `get_ds`, `get_svc`, `get_pvc`, `get_pv`, `get_node`, `get_storage_class`, `get_rs`, `get_job`, `get_cronjob`, `get_cm`
 - Discovery: `list_storage_class`, `list_node`, `list_pod` (namespace required and bounded)
-- Ownership-aware: `get_workload_pods`, `get_workload_diagnostics`, `get_workload_diagnostics` (workload, owned Pods, Events, PVCs and unhealthy-Pod logs in one focused call)
-- Diagnostics: `get_pod_logs`, `get_resource_events` (requires explicit `resource_kind`, `resource_name`, and `namespace`; returns Events for that exact resource only)
+- Ownership-aware: `get_workload_pods`, `get_workload_diagnostics` (workload, owned Pods, Events, PVCs and unhealthy-Pod logs in one focused call)
+- Diagnostics: `get_pod_logs`, `get_resource_events` (requires explicit `resource_kind` and `resource_name`; namespace is required for namespaced resources and omitted for cluster-scoped resources)
 - Mutation: `apply_manifest`
 
 ## Tool selection convention
@@ -51,11 +51,12 @@ Only investigate child resources when the waiter reports a terminal failure/time
 
 ### Resource-scoped Events
 
-Always call `get_resource_events(resource_kind, resource_name, namespace)` with the exact object identity. Examples:
+Always call `get_resource_events(resource_kind, resource_name, namespace)` with the exact object identity. Namespace is mandatory for namespaced resources (Pod, StatefulSet, Deployment, ReplicaSet, PVC) and omitted for cluster-scoped resources (PV, Node, StorageClass, Namespace). Examples:
 
 - StatefulSet: `resource_kind="StatefulSet", resource_name="postgres"`
 - Pod: `resource_kind="Pod", resource_name="postgres-0"`
 - PVC: `resource_kind="PersistentVolumeClaim", resource_name="pgdata-postgres-0"`
-- ReplicaSet: `resource_kind="ReplicaSet", resource_name="nginx-abc123"`
+- ReplicaSet: `resource_kind="ReplicaSet", resource_name="nginx-abc123", namespace="middleware"`
+- PV: `resource_kind="PersistentVolume", resource_name="pvc-123"` (no namespace)
 
 The response identifies the queried object and declares `event_scope="exact_resource_only"`. The tool does not silently combine Events from a controller and its children.
