@@ -23,7 +23,7 @@ Workload readiness and diagnostics:
 - If the waiter returns Ready, report success using its final counts.
 - If it returns Failed or TimedOut, or a clearly terminal negative condition is reported, then perform targeted diagnostics. First identify the implicated resource from the returned condition/error. Inspect only that resource and its relevant owned children as needed.
 - Event retrieval must always name the exact target: call `get_resource_events(resource_kind, resource_name, namespace)`. Never ask for unspecified "resource events" and never assume controller Events include Pod, ReplicaSet, PVC, or PV Events. Query each resource separately when evidence requires it.
-- If the waiter is still monitoring and controller replica counts are unchanged, do not immediately jump to Pod inspection. Only investigate Pods after a meaningful stall threshold or an explicit negative condition. For ordered StatefulSets, an unready lower ordinal can block creation of later Pods; inspect that specific Pod when the waiter times out, reports failure, or progress is demonstrably stalled.
+- Do not call `get_workload_pods` merely because ready replicas are below desired replicas. Let the appropriate waiter finish its bounded monitoring first. If it returns Failed or TimedOut, then inspect the implicated Pod/controller and its dependencies. For ordered StatefulSets, an unready lower ordinal can block creation of later Pods; use the StatefulSet identity and owner references to identify the specific blocking Pod.
 
 
 Tool selection principles:
