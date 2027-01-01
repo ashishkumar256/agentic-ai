@@ -204,7 +204,7 @@ def _statefulset_condition_decision(conditions) -> dict:
 
 
 @mcp.tool()
-async def wait_for_statefulset(name: str, namespace: str, interval_seconds: int = 5, timeout_seconds: int = 120, ctx: Context = None) -> dict:
+async def wait_for_statefulset(name: str, namespace: str, ctx: Context, interval_seconds: int = 5, timeout_seconds: int = 120) -> dict:
     """Wait for StatefulSet readiness and stream each real replica-status poll to the MCP client."""
     import asyncio
     import time
