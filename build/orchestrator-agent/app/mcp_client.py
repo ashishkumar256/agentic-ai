@@ -87,7 +87,7 @@ class MCPConnection:
             logger.exception(
                 "service_request_failed service=kubernetes-mcp operation=connect_and_discover_tools "
                 "endpoint=%s timeout_seconds=%d duration_ms=%d error_type=%s reason=%s",
-                _endpoint_host(settings.kubernetes_mcp_url), settings.mcp_timeout_seconds,
+                _endpoint_host(settings.kubernetes_mcp_url), read_timeout or settings.mcp_timeout_seconds,
                 int((time.monotonic() - started) * 1000), type(exc).__name__, str(exc),
             )
             await self.stack.aclose()
