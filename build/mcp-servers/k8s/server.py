@@ -490,16 +490,24 @@ def get_pod_logs(name: str, namespace: str, container: str = "", tail_lines: int
     return {"pod":name,"namespace":namespace,"container":selected_container or None,"previous":previous,"truncated":truncated,"logs":logs}
 
 @mcp.tool()
-def get_resource_events(resource_kind: str, resource_name: str, namespace: str) -> dict:
-    """Get recent Events for exactly one named Kubernetes resource. Always specify resource_kind (Pod, StatefulSet, Deployment, ReplicaSet, PVC, PV, etc.), resource_name, and namespace. Events are never silently aggregated across related resources."""
+def get_resource_events(resource_kind: str, resource_name: str, namespace: str | None = None) -> dict:
+    """Get Events for exactly one Kubernetes object. For namespaced resources, provide namespace. For cluster-scoped resources (Node, PersistentVolume, StorageClass, Namespace), omit namespace. Never aggregates related objects."""
+    cluster_scoped = {"Node", "PersistentVolume", "StorageClass", "Namespace", "CustomResourceDefinition"}
+    if resource_kind not in cluster_scoped and not namespace:
+        return {"ok": False, "error": f"namespace is required for namespaced resource {resource_kind}",
+                "resource": {"kind": resource_kind, "name": resource_name, "namespace": None}}
     try:
         selector = f"involvedObject.kind={resource_kind},involvedObject.name={resource_name}"
-        events=core.list_namespaced_event(namespace, field_selector=selector, limit=50)
+        if namespace:
+            events = core.list_namespaced_event(namespace, field_selector=selector, limit=50)
+        else:
+            events = core.list_event_for_all_namespaces(field_selector=selector, limit=50)
         return {
             "resource": {"kind": resource_kind, "name": resource_name, "namespace": namespace},
             "event_scope": "exact_resource_only",
             "events": [
                 {"type":e.type,"reason":e.reason,"message":e.message,"count":e.count,
+                 "event_namespace":e.metadata.namespace,
                  "last_timestamp":str(e.last_timestamp or e.event_time or e.metadata.creation_timestamp)}
                 for e in events.items
             ],
