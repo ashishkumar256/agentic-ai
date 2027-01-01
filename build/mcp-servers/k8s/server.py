@@ -117,6 +117,7 @@ def get_deploy(name: str, namespace: str) -> dict:
     if obj is None: return _not_found("Deployment",name,namespace)
     s=obj.status
     return {"kind":"Deployment","name":name,"namespace":namespace,"replicas":obj.spec.replicas,
+            "generation":obj.metadata.generation or 0,"observed_generation":s.observed_generation or 0,
             "ready_replicas":s.ready_replicas or 0,"available_replicas":s.available_replicas or 0,
             "updated_replicas":s.updated_replicas or 0,"conditions":[_out(x) for x in (s.conditions or [])]}
 
@@ -327,9 +328,15 @@ def get_sts(name: str, namespace: str) -> dict:
     obj=_get(apps,"read_namespaced_stateful_set",name,namespace)
     if obj is None: return _not_found("StatefulSet",name,namespace)
     s=obj.status
+    strategy=obj.spec.update_strategy
+    rolling=strategy.rolling_update if strategy else None
+    partition=(rolling.partition or 0) if rolling else 0
     return {"kind":"StatefulSet","name":name,"namespace":namespace,"replicas":obj.spec.replicas,
+            "generation":obj.metadata.generation or 0,"observed_generation":s.observed_generation or 0,
+            "partition":partition,"update_strategy":strategy.type if strategy and strategy.type else "RollingUpdate",
             "ready_replicas":s.ready_replicas or 0,"current_replicas":s.current_replicas or 0,
-            "updated_replicas":s.updated_replicas or 0,"conditions":[_out(x) for x in (s.conditions or [])]}
+            "updated_replicas":s.updated_replicas or 0,"available_replicas":getattr(s,"available_replicas",0) or 0,
+            "conditions":[_out(x) for x in (s.conditions or [])]}
 
 @mcp.tool()
 def get_ds(name: str, namespace: str) -> dict:
