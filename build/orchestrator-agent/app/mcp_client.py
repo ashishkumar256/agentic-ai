@@ -198,7 +198,7 @@ class MCPConnection:
             if is_statefulset:
                 partition = snapshot.get("partition", 0) or 0
                 strategy = snapshot.get("update_strategy", "RollingUpdate")
-                expected_updated = max(desired - partition, 0)
+                expected_updated = None if strategy == "OnDelete" else max(desired - partition, 0)
                 update_ok = strategy == "OnDelete" or updated >= expected_updated
                 ready_now = observed >= generation and ready >= desired and (current or 0) >= desired and update_ok
             else:
@@ -223,8 +223,8 @@ class MCPConnection:
                 f"elapsed={elapsed:.2f}s, ready={ready}/{desired}"
                 + (f", current={current}/{desired}" if current is not None else "")
                 + (f", available={available}/{desired}" if available is not None else "")
-                + f", updated={updated}/{expected_updated}, generation={observed}/{generation}, "
-                + f"decision={decision} ({reason})"
+                + (f", updated={updated}/{expected_updated}" if expected_updated is not None else f", updated={updated} (OnDelete)")
+                + f", generation={observed}/{generation}, decision={decision} ({reason})"
             )
             if on_progress is not None:
                 await on_progress({
