@@ -144,7 +144,7 @@ class Agent:
                 else:
                     # The initial Kubernetes contract treats get_/list_ as reads.
                     # All other tools require explicit interactive approval.
-                    read_only = name.startswith(("get_", "list_"))
+                    read_only = name.startswith(("get_", "list_")) or name in {"wait_for_deployment", "wait_for_statefulset"}
                     action_key=json.dumps([name,args],sort_keys=True,separators=(",",":"))
                     if not read_only and action_key in rejected_actions:
                         result=json.dumps({"ok":False,"rejected":True,
