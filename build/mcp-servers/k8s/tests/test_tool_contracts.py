@@ -50,9 +50,11 @@ def test_wait_for_deployment_is_bounded_and_checks_current_replica_target():
 
 def test_resource_events_require_an_explicit_resource_identity():
     source=(Path(__file__).parents[1]/"server.py").read_text()
-    assert "def get_resource_events(resource_kind: str, resource_name: str, namespace: str)" in source
+    assert "def get_resource_events(resource_kind: str, resource_name: str, namespace: str | None = None)" in source
     assert "event_scope" in source
     assert "exact_resource_only" in source
+    assert "namespace is required for namespaced resource" in source
+    assert "list_event_for_all_namespaces" in source
     assert "involvedObject.kind={resource_kind},involvedObject.name={resource_name}" in source
 
 
