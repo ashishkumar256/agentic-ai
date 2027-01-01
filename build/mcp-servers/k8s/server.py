@@ -121,7 +121,7 @@ def get_deploy(name: str, namespace: str) -> dict:
             "updated_replicas":s.updated_replicas or 0,"conditions":[_out(x) for x in (s.conditions or [])]}
 
 @mcp.tool()
-async def wait_for_deployment(name: str, namespace: str, interval_seconds: int = 5, timeout_seconds: int = 120, ctx: Context) -> dict:
+async def wait_for_deployment(name: str, namespace: str, ctx: Context, interval_seconds: int = 5, timeout_seconds: int = 120) -> dict:
     """Wait for Deployment readiness and stream each real replica-status poll to the MCP client."""
     import asyncio
     import time
