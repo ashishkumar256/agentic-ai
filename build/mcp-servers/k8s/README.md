@@ -69,3 +69,5 @@ The StatefulSet waiter stops before the deadline for:
 - `ReplicaFailure=True / FailedCreate` only when its message indicates a permanent admission or policy rejection (for example, forbidden, quota/LimitRange exceeded, invalid, denied, or immutable).
 
 A `FailedCreate` condition without a recognized permanent cause remains under observation because some creation failures can recover. `Available=False / MinimumReplicasUnavailable`, missing conditions, and other unrecognized conditions do not independently stop polling. A terminal failure returns `failure_condition`, `failure_classification`, the complete conditions, and StatefulSet-associated Events; the agent then invokes `get_workload_diagnostics`. A timeout also triggers diagnostics. A Ready result does not.
+
+Both workload waiters record each real poll in `poll_history` and emit an MCP progress notification containing elapsed time, desired/ready/current/updated/available replica counts where applicable, observed/current generation, and the continue/break decision. The poll history is also returned in the final tool result so the UI can display every poll if live notifications are unavailable.
