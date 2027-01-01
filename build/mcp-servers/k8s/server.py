@@ -46,6 +46,29 @@ def _not_found(kind: str, name: str, namespace: str | None = None) -> dict:
     scope = f" in namespace {namespace}" if namespace else ""
     return {"exists": False, "kind": kind, "name": name, "message": f"{kind} {name}{scope} does not exist"}
 
+# Condition matrix: only explicitly terminal condition combinations stop polling.
+DEPLOYMENT_CONDITION_POLLING_MATRIX = {
+    ("Progressing", "False", "ProgressDeadlineExceeded"): {"break_polling": True, "status": "Failed", "classification": "ProgressDeadlineExceeded"},
+    ("ReplicaFailure", "True", "FailedCreate"): {"break_polling": True, "status": "Failed", "classification": "ReplicaCreationFailed"},
+    ("Progressing", "True", "NewReplicaSetCreated"): {"break_polling": False, "status": "Monitoring", "classification": "RolloutInProgress"},
+    ("Progressing", "True", "FoundNewReplicaSet"): {"break_polling": False, "status": "Monitoring", "classification": "RolloutInProgress"},
+    ("Progressing", "True", "NewReplicaSetAvailable"): {"break_polling": False, "status": "VerifyReplicas", "classification": "RolloutReportedAvailable"},
+    ("Available", "False", "MinimumReplicasUnavailable"): {"break_polling": False, "status": "Monitoring", "classification": "ReplicasUnavailable"},
+    ("Available", "True", "MinimumReplicasAvailable"): {"break_polling": False, "status": "VerifyReplicas", "classification": "AvailabilityReported"},
+}
+
+def _deployment_condition_decision(conditions) -> dict:
+    serialized = [_out(condition) for condition in (conditions or [])]
+    for condition in serialized:
+        key = (condition.get("type"), str(condition.get("status")), condition.get("reason"))
+        decision = DEPLOYMENT_CONDITION_POLLING_MATRIX.get(key)
+        if decision and decision["break_polling"]:
+            return {**decision, "condition_type": key[0], "condition_status": key[1],
+                    "condition_reason": key[2], "conditions": serialized}
+    return {"break_polling": False, "status": "Monitoring", "classification": "NoTerminalCondition",
+            "condition_type": None, "condition_status": None, "condition_reason": None,
+            "conditions": serialized}
+
 def _get(api, method: str, name: str, namespace: str | None = None):
     try:
         fn = getattr(api, method)
@@ -96,6 +119,56 @@ def get_deploy(name: str, namespace: str) -> dict:
     return {"kind":"Deployment","name":name,"namespace":namespace,"replicas":obj.spec.replicas,
             "ready_replicas":s.ready_replicas or 0,"available_replicas":s.available_replicas or 0,
             "updated_replicas":s.updated_replicas or 0,"conditions":[_out(x) for x in (s.conditions or [])]}
+
+@mcp.tool()
+def wait_for_deployment(name: str, namespace: str, interval_seconds: int = 5, timeout_seconds: int = 120) -> dict:
+    """Wait for one Deployment's current desired replicas to become ready. Stops for known terminal conditions and returns full conditions."""
+    import time
+    if not 1 <= interval_seconds <= 30:
+        return {"ok": False, "error": "interval_seconds must be between 1 and 30"}
+    if not 1 <= timeout_seconds <= 120:
+        return {"ok": False, "error": "timeout_seconds must be between 1 and 120"}
+    started = time.monotonic()
+    deadline = started + timeout_seconds
+    poll_count = 0
+    while True:
+        deployment = _get(apps, "read_namespaced_deployment", name, namespace)
+        if deployment is None:
+            return {"status": "NotFound", "ready": False, "terminal": True,
+                    "namespace": namespace, "deployment": name, "reason": "DeploymentNotFound",
+                    "elapsed_seconds": round(time.monotonic() - started, 2)}
+        poll_count += 1
+        spec, status = deployment.spec, deployment.status
+        desired = spec.replicas if spec.replicas is not None else 1
+        generation, observed = deployment.metadata.generation or 0, status.observed_generation or 0
+        ready, available, updated = status.ready_replicas or 0, status.available_replicas or 0, status.updated_replicas or 0
+        decision = _deployment_condition_decision(status.conditions)
+        result = {
+            "namespace": namespace, "deployment": name, "desired_replicas": desired,
+            "ready_replicas": ready, "available_replicas": available, "updated_replicas": updated,
+            "generation": generation, "observed_generation": observed,
+            "conditions": decision["conditions"], "poll_count": poll_count,
+            "elapsed_seconds": round(time.monotonic() - started, 2),
+        }
+        if decision["break_polling"]:
+            events = core.list_namespaced_event(namespace,
+                field_selector=f"involvedObject.kind=Deployment,involvedObject.name={name}", limit=20)
+            result.update({"status": "Failed", "ready": False, "terminal": True,
+                "reason": decision["condition_reason"], "failure_classification": decision["classification"],
+                "polling_decision": {k: decision[k] for k in ("break_polling", "condition_type", "condition_status", "condition_reason")},
+                "deployment_events": [{"type": e.type, "reason": e.reason, "message": e.message, "count": e.count} for e in events.items]})
+            return result
+        if observed >= generation and ready >= desired and available >= desired and updated >= desired:
+            result.update({"status": "Ready", "ready": True, "terminal": True, "reason": "DeploymentReady",
+                "polling_decision": {"break_polling": True, "condition_type": None, "condition_status": None, "condition_reason": "ReplicaCountsSatisfied"}})
+            return result
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            result.update({"status": "TimedOut", "ready": False, "terminal": True, "reason": "DeploymentReadinessTimeout",
+                "polling_decision": {"break_polling": True, "condition_type": None, "condition_status": None, "condition_reason": "Timeout"}})
+            return result
+        time.sleep(min(interval_seconds, remaining))
+
 
 @mcp.tool()
 def get_sts(name: str, namespace: str) -> dict:
