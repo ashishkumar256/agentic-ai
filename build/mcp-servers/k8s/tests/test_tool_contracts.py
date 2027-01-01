@@ -102,3 +102,14 @@ def test_waiters_return_elapsed_wait_duration():
         block=source.split(f"async def {name}(",1)[1].split("@mcp.tool()",1)[0]
         assert '"waited_seconds"' in block
         assert '"elapsed_seconds"' in block
+
+def test_waiters_record_each_poll_for_ui_fallback():
+    source=(Path(__file__).parents[1]/"server.py").read_text()
+    for name in ("wait_for_deployment","wait_for_statefulset"):
+        block=source.split(f"async def {name}(",1)[1].split("@mcp.tool()",1)[0]
+        assert "poll_history = []" in block
+        assert "poll_history.append(poll_record)" in block
+        assert '"poll_history": poll_history' in block
+        assert '"decision": "break"' in block
+        assert '"decision": "continue"' in block
+        assert "elapsed=" in block
