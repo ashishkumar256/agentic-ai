@@ -114,14 +114,25 @@ class MCPConnection:
     async def __aexit__(self,exc_type,exc,tb):
         await self.stack.aclose()
 
-    async def call(self,name:str,arguments:dict[str,Any])->str:
+    async def call(self,name:str,arguments:dict[str,Any],on_progress=None)->str:
         schema=self.schemas.get(name)
         if schema is None:
             raise ValueError(f"Tool '{name}' was not discovered from the connected MCP server")
         safe_arguments=normalize_arguments(schema,arguments)
         started = time.monotonic()
         try:
-            result=await self.session.call_tool(name,safe_arguments)
+            if on_progress is not None:
+                async def handle_progress(notification):
+                    await on_progress({
+                        "progress": getattr(notification, "progress", None),
+                        "total": getattr(notification, "total", None),
+                        "message": getattr(notification, "message", None),
+                    })
+                result=await self.session.call_tool(
+                    name,safe_arguments,progress_callback=handle_progress
+                )
+            else:
+                result=await self.session.call_tool(name,safe_arguments)
         except Exception as exc:
             logger.exception(
                 "service_request_failed service=kubernetes-mcp operation=call_tool "
