@@ -180,11 +180,15 @@ class Agent:
                                     "step": step,
                                     **notification,
                                 })
-                        result = await mcp.call(
-                            name, args,
-                            on_progress=forward_tool_progress
-                            if name in ("wait_for_statefulset", "wait_for_deployment") else None,
-                        )
+                        if name in ("wait_for_statefulset", "wait_for_deployment"):
+                            # Use one completed Kubernetes read per poll. This makes
+                            # each status available to the WebSocket immediately,
+                            # without relying on transport-level MCP progress delivery.
+                            result = await mcp.wait_for_workload(
+                                name, args, on_progress=forward_tool_progress
+                            )
+                        else:
+                            result = await mcp.call(name, args)
                         success = '"ok": false' not in result.lower() and '"iserror": true' not in result.lower()
                     except Exception as exc:
                         result = json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}"})
