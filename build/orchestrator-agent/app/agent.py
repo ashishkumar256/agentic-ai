@@ -60,6 +60,8 @@ class Agent:
         executions, step = [], 0
         rejected_actions = set()
         correction_attempted = False
+        # Anchor the first readiness poll to the moment apply_manifest completes.
+        last_manifest_applied_at = None
 
         for _ in range(settings.max_tool_rounds):
             started = time.monotonic()
@@ -135,7 +137,7 @@ class Agent:
                     calls.append((call, {}, str(exc)))
 
             async def execute(call, args, parse_error):
-                nonlocal step
+                nonlocal step, last_manifest_applied_at
                 step += 1
                 progress_count = 0
                 name = call.function.name
@@ -184,12 +186,20 @@ class Agent:
                             # Use one completed Kubernetes read per poll. This makes
                             # each status available to the WebSocket immediately,
                             # without relying on transport-level MCP progress delivery.
+                            interval = args.get("interval_seconds", 5)
+                            initial_delay = (
+                                max(0.0, interval - (time.monotonic() - last_manifest_applied_at))
+                                if last_manifest_applied_at is not None else None
+                            )
                             result = await mcp.wait_for_workload(
-                                name, args, on_progress=forward_tool_progress
+                                name, args, on_progress=forward_tool_progress,
+                                initial_delay_seconds=initial_delay,
                             )
                         else:
                             result = await mcp.call(name, args)
                         success = '"ok": false' not in result.lower() and '"iserror": true' not in result.lower()
+                        if name == "apply_manifest" and success:
+                            last_manifest_applied_at = time.monotonic()
                     except Exception as exc:
                         result = json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}"})
                         success = False
