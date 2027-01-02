@@ -153,9 +153,8 @@ class MCPConnection:
                 break
             return value
 
-        # The first poll is scheduled interval_seconds after apply_manifest completes.
-        # The caller subtracts time already spent emitting status and planning the waiter.
-        # For standalone waiter calls, retain a full initial interval.
+        # Always wait a full interval before the first snapshot. The caller emits
+        # the "Starting live ... polling" status immediately before entering this waiter.
         initial_delay = interval if initial_delay_seconds is None else max(0.0, initial_delay_seconds)
         await asyncio.sleep(min(initial_delay, max(0, deadline - time.monotonic())))
 
