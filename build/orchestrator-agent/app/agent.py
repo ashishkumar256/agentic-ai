@@ -107,14 +107,14 @@ class Agent:
                 # return a plan/incomplete message instead of continuing to mutate.
                 # Re-prompt a bounded number of times rather than ending the turn.
                 request_is_mutation = bool(re.match(
-                    r"^\\s*(?:(?:please|kindly)\\s+)?(?:(?:can|could|would)\\s+you\\s+)?"
-                    r"(?:create|add|deploy|apply|update|delete|remove|scale|restart|install|uninstall|patch|expose|provision|configure|rollback|roll back)\\b",
+                    r"^\s*(?:(?:please|kindly)\s+)?(?:(?:can|could|would)\s+you\s+)?"
+                    r"(?:create|add|deploy|apply|update|delete|remove|scale|restart|install|uninstall|patch|expose|provision|configure|rollback|roll back)\b",
                     request, re.IGNORECASE,
                 ))
                 answer_is_clarification = (
                     "?" in answer
                     and bool(re.search(
-                        r"\\b(?:which|what|provide|specify|share|tell me|could you|please confirm|need to know)\\b",
+                        r"\b(?:which|what|provide|specify|share|tell me|could you|please confirm|need to know)\b",
                         answer,
                         re.IGNORECASE,
                     ))
