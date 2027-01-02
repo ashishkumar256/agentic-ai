@@ -116,7 +116,8 @@ class MCPConnection:
         await self.stack.aclose()
 
 
-    async def wait_for_workload(self, name: str, arguments: dict[str, Any], on_progress=None) -> str:
+    async def wait_for_workload(self, name: str, arguments: dict[str, Any], on_progress=None,
+                                initial_delay_seconds: float | None = None) -> str:
         """Poll one workload through individual MCP reads and stream each result immediately."""
         import asyncio
 
@@ -152,9 +153,11 @@ class MCPConnection:
                 break
             return value
 
-        # Allow the workload controller and Kubernetes API to publish an initial status
-        # before the first snapshot; subsequent reads remain interval-spaced.
-        await asyncio.sleep(min(interval, max(0, deadline - time.monotonic())))
+        # The first poll is scheduled interval_seconds after apply_manifest completes.
+        # The caller subtracts time already spent emitting status and planning the waiter.
+        # For standalone waiter calls, retain a full initial interval.
+        initial_delay = interval if initial_delay_seconds is None else max(0.0, initial_delay_seconds)
+        await asyncio.sleep(min(initial_delay, max(0, deadline - time.monotonic())))
 
         while True:
             raw = await self.call(read_tool, {"name": resource_name, "namespace": namespace})
