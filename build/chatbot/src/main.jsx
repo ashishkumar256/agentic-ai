@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Activity, Check, PlugZap, Send, ShieldCheck, Trash2, Unplug, X } from "lucide-react";
+import { Activity, Check, ChevronDown, ChevronUp, PlugZap, Send, ShieldCheck, Trash2, Unplug, X } from "lucide-react";
 import "./style.css";
 
 // The Agent's legacy text protocol wraps MCP output in an [Action: ... Result: ...] frame.
@@ -131,12 +131,19 @@ function MessageCard({ message }) {
   const isLong = lineCount > 20;
   return <article className={"message " + message.type}>
     <div className="message-label">{message.type === "user" ? "YOU" : message.type === "agent" ? "AGENT" : message.type === "action" ? "TOOL RESULT" : message.type === "status" ? "CONNECTION / EXECUTION" : message.type === "final" ? "COMPLETION" : message.type === "error" ? "ERROR" : "DETAIL"}</div>
-    <div className={"message-body" + (isLong ? (expanded ? " expanded" : " collapsed") : "")}>
-      {renderMarkdown(message.text)}
+    <div className="message-content">
+      <div className={"message-body" + (isLong ? (expanded ? " expanded" : " collapsed") : "")}>
+        {renderMarkdown(message.text)}
+      </div>
+      {isLong && <button
+        className="expand-message"
+        onClick={() => setExpanded((value) => !value)}
+        aria-label={expanded ? "Collapse message" : "Expand message"}
+        title={expanded ? "Collapse" : "Expand"}
+      >
+        {expanded ? <ChevronUp size={15}/> : <ChevronDown size={15}/>}
+      </button>}
     </div>
-    {isLong && <button className="expand-message" onClick={() => setExpanded((value) => !value)}>
-      {expanded ? "Collapse" : "Expand"} · {lineCount} lines
-    </button>}
   </article>;
 }
 
