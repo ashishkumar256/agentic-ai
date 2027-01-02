@@ -189,7 +189,10 @@ async def chat(ws: WebSocket):
                     pass
             await ws.send_text(f"[Action: {event['step']}, Status: {status}, Result: {event['result']}]")
         elif event["type"] == "task_plan":
-            await ws.send_text("[Tasks] " + json.dumps(event.get("tasks", []), ensure_ascii=False))
+            await ws.send_text("[Tasks] " + json.dumps({
+                "overview": event.get("overview", ""),
+                "tasks": event.get("tasks", []),
+            }, ensure_ascii=False))
         elif event["type"] == "final":
             await ws.send_text("[Agent] " + event["message"])
 
