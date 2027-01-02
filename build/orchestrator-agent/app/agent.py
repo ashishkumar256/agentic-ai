@@ -4,6 +4,7 @@ import time
 from typing import Awaitable, Callable
 import logging
 import re
+import yaml
 from urllib.parse import urlsplit
 from openai import AsyncOpenAI
 from app.config import settings
@@ -187,6 +188,26 @@ class Agent:
                 except Exception as exc:
                     calls.append((call, {}, str(exc)))
 
+            # Show every task in the current model decision before execution starts.
+            # Expand multi-document manifests to one visible task per resource.
+            planned_tasks = []
+            for call, args, parse_error in calls:
+                tool_name = call.function.name
+                if tool_name == "apply_manifest" and not parse_error:
+                    try:
+                        docs = [doc for doc in yaml.safe_load_all(args.get("manifest", "")) if doc]
+                        for doc in docs:
+                            metadata = doc.get("metadata") or {}
+                            identity = str(metadata.get("namespace", "default")) + "/" + str(metadata.get("name", "unnamed"))
+                            planned_tasks.append({"title": "Apply " + str(doc.get("kind", "resource")) + " " + identity, "tool": tool_name})
+                    except (yaml.YAMLError, TypeError, AttributeError):
+                        planned_tasks.append({"title": "Validate Kubernetes manifest", "tool": tool_name})
+                else:
+                    summary = ", ".join(str(k) + "=" + str(v) for k, v in list(args.items())[:3])
+                    planned_tasks.append({"title": tool_name.replace("_", " ") + ((" (" + summary + ")") if summary else ""), "tool": tool_name})
+            if progress and planned_tasks:
+                await progress({"type": "task_plan", "tasks": planned_tasks})
+
             async def execute(call, args, parse_error):
                 nonlocal step
                 name = call.function.name
@@ -208,8 +229,72 @@ class Agent:
                 if parse_error:
                     result = json.dumps({"ok": False, "error": parse_error})
                     success = False
+                elif name == "apply_manifest":
+                    # Each YAML document is an independent resource and approval boundary.
+                    try:
+                        documents = [doc for doc in yaml.safe_load_all(args.get("manifest", "")) if doc]
+                        if not documents or any(not isinstance(doc, dict) for doc in documents):
+                            raise ValueError("Manifest must contain one or more YAML object documents")
+                        resource_results = []
+                        success = True
+                        for index, document in enumerate(documents):
+                            if index:
+                                step += 1
+                            metadata = document.get("metadata") or {}
+                            resource_name = metadata.get("name", "unnamed")
+                            resource_kind = document.get("kind", "resource")
+                            resource_namespace = metadata.get("namespace", "default")
+                            single_args = {"manifest": yaml.safe_dump(document, sort_keys=False)}
+                            action_key = json.dumps([name, single_args], sort_keys=True, separators=(",", ":"))
+                            if approval is None or not await approval(name, single_args, step):
+                                no_approval_channel = approval is None
+                                denied = {"ok": False, "rejected": not no_approval_channel,
+                                          "not_executed": no_approval_channel,
+                                          "resource": str(resource_kind) + "/" + str(resource_name),
+                                          "error": ("Interactive approval is required; use the WebSocket endpoint."
+                                                    if no_approval_channel else
+                                                    "User rejected this resource; remaining resources were not submitted.")}
+                                if not no_approval_channel:
+                                    rejected_actions.add(action_key)
+                                executions.append({"tool": name, "arguments": single_args, "success": False,
+                                                   "status": "not_executed" if no_approval_channel else "rejected",
+                                                   "result": json.dumps(denied)})
+                                resource_results.append(denied)
+                                success = False
+                                break
+                            if progress:
+                                await progress({"type": "tool_started", "tool": name,
+                                                "arguments": single_args, "step": step})
+                            try:
+                                resource_result = await mcp.call(name, single_args)
+                                resource_ok = '"ok": false' not in resource_result.lower() and '"iserror": true' not in resource_result.lower()
+                            except Exception as exc:
+                                resource_result = json.dumps({"ok": False, "error": str(exc)})
+                                resource_ok = False
+                            executions.append({"tool": name, "arguments": single_args,
+                                               "success": resource_ok, "result": resource_result[:1800]})
+                            if progress:
+                                await progress({"type": "tool_finished", "tool": name,
+                                                "arguments": single_args, "step": step,
+                                                "success": resource_ok, "result": resource_result,
+                                                "progress_count": 0})
+                            try:
+                                decoded = json.loads(resource_result)
+                            except (TypeError, ValueError):
+                                decoded = resource_result
+                            resource_results.append({"resource": str(resource_kind) + "/" + str(resource_name),
+                                                     "namespace": resource_namespace,
+                                                     "success": resource_ok, "result": decoded})
+                            if not resource_ok:
+                                success = False
+                                break
+                        result = json.dumps({"resources": resource_results, "success": success}, ensure_ascii=False)
+                    except Exception as exc:
+                        result = json.dumps({"ok": False, "error": str(exc)})
+                        success = False
+                    return result
                 else:
-                    # The initial Kubernetes contract treats get_/list_ as reads.
+                    # All non-read tools, including create_* operations, require approval.
                     # All other tools require explicit interactive approval.
                     read_only = name.startswith(("get_", "list_")) or name in {"wait_for_deployment", "wait_for_statefulset"}
                     action_key=json.dumps([name,args],sort_keys=True,separators=(",",":"))
@@ -281,7 +366,7 @@ class Agent:
                     await progress({"type": "tool_finished", "tool": name, "arguments": args, "step": step, "success": success, "result": result, "progress_count": progress_count})
                 return result
 
-            read_calls=[item for item in calls if item[0].function.name.startswith(("get_","list_"))]
+            read_calls=[item for item in calls if item[0].function.name.startswith(("get_","list_")) or item[0].function.name in {"wait_for_deployment", "wait_for_statefulset"}]
             write_calls=[item for item in calls if item not in read_calls]
             result_by_id={}
 
