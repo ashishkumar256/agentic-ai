@@ -68,6 +68,7 @@ class Agent:
         executions, step = [], 0
         rejected_actions = set()
         correction_attempted = False
+        mutation_continuation_attempts = 0
         diagnostic_cache = {}
         diagnostic_lock = asyncio.Lock()
 
@@ -100,6 +101,59 @@ class Agent:
 
             if not message.tool_calls:
                 answer = message.content or "The model returned no final response."
+
+                # A read-only prerequisite is not the requested state change. Some
+                # models stop after checking a namespace or other dependency and
+                # return a plan/incomplete message instead of continuing to mutate.
+                # Re-prompt a bounded number of times rather than ending the turn.
+                request_is_mutation = bool(re.match(
+                    r"^\\s*(?:(?:please|kindly)\\s+)?(?:(?:can|could|would)\\s+you\\s+)?"
+                    r"(?:create|add|deploy|apply|update|delete|remove|scale|restart|install|uninstall|patch|expose|provision|configure|rollback|roll back)\\b",
+                    request, re.IGNORECASE,
+                ))
+                answer_is_clarification = (
+                    "?" in answer
+                    and bool(re.search(
+                        r"\\b(?:which|what|provide|specify|share|tell me|could you|please confirm|need to know)\\b",
+                        answer,
+                        re.IGNORECASE,
+                    ))
+                )
+                already_mutated = any(
+                    item.get("success")
+                    and not item.get("tool", "").startswith(("get_", "list_"))
+                    and item.get("tool") not in {"wait_for_deployment", "wait_for_statefulset"}
+                    for item in executions
+                )
+                if (
+                    request_is_mutation
+                    and not already_mutated
+                    and not answer_is_clarification
+                    and mutation_continuation_attempts < 2
+                ):
+                    mutation_continuation_attempts += 1
+                    messages.append({
+                        "role": "system",
+                        "content": (
+                            "CONTINUE THE ORIGINAL STATE-CHANGE REQUEST. Your previous "
+                            "response stopped before performing the requested mutation. "
+                            "A successful read-only prerequisite (such as get_ns) does not "
+                            "complete a deploy/create/apply request. Use its actual result, "
+                            "then immediately call the appropriate state-changing MCP tool "
+                            "for the requested resource. If a required dependency is absent, "
+                            "create that dependency using a separate approved mutation first. "
+                            "Do not return another plan, prose YAML, or an incomplete final "
+                            "response. Ask the user only if an essential detail is genuinely "
+                            "missing; otherwise execute. Approval will be collected by the "
+                            "orchestrator before each mutation."
+                        ),
+                    })
+                    logger.warning(
+                        "continuing_incomplete_mutation_request attempt=%d max_attempts=2 executions=%d",
+                        mutation_continuation_attempts, len(executions),
+                    )
+                    continue
+
                 # Some model responses describe a YAML change and ask the user to
                 # approve it in prose instead of calling the guarded MCP mutation
                 # tool. Give the model one corrective opportunity to use the tool.
