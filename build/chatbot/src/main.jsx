@@ -131,7 +131,7 @@ function MessageCard({ message }) {
   const isLong = lineCount > 20;
   return <article className={"message " + message.type}>
     <div className="message-header">
-      <div className="message-label">{message.type === "user" ? "YOU" : message.type === "agent" ? "AGENT" : message.type === "action" ? "TOOL RESULT" : message.type === "status" ? "CONNECTION / EXECUTION" : message.type === "final" ? "COMPLETION" : message.type === "error" ? "ERROR" : "DETAIL"}</div>
+      <div className="message-label">{message.type === "user" ? "YOU" : message.type === "agent" ? "AGENT" : message.type === "action" ? "TOOL RESULT" : message.type === "status" ? "CONNECTION / EXECUTION" : message.type === "final" ? "AGENT RESPONSE" : message.type === "input" ? "INPUT" : message.type === "tasks" ? "TASKS" : message.type === "error" ? "ERROR" : "DETAIL"}</div>
       <time className="message-time" dateTime={new Date(message.timestamp).toISOString()} title={new Date(message.timestamp).toLocaleString()}>{new Date(message.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false })}</time>
     </div>
     <div className="message-content">
@@ -243,6 +243,16 @@ function App() {
         addMessage("action", formatActionFrame(value));
       } else if (value.startsWith("[Agent]")) {
         addMessage("agent", value.replace(/^\[Agent\]\s*/, ""));
+      } else if (value.startsWith("[Tasks]")) {
+        let taskText = value.replace(/^\[Tasks\]\s*/, "");
+        try {
+          const tasks = JSON.parse(taskText);
+          taskText = tasks.map((task, index) => (index + 1) + ". " + task.title).join("\n");
+        } catch { /* Keep malformed task payload visible. */ }
+        addMessage("tasks", taskText || "No tasks were provided.");
+      } else if (value.startsWith("[Input]")) {
+        addMessage("input", value.replace(/^\[Input\]\s*/, ""));
+        setBusy(false);
       } else if (value.startsWith("[Final:")) {
         addMessage(value.includes("incomplete") ? "error" : "final", value);
         setBusy(false);
