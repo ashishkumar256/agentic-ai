@@ -249,7 +249,7 @@ function App() {
           const plan = JSON.parse(taskText);
           const overview = typeof plan.overview === "string" ? plan.overview.trim() : "";
           const tasks = Array.isArray(plan.tasks) ? plan.tasks : [];
-          taskText = (overview ? overview + "\n\n" : "") +
+          taskText = (overview ? overview + (tasks.length ? "\n\nExecution steps:\n" : "") : "") +
             tasks.map((task, index) => (index + 1) + ". " + task.title).join("\n");
         } catch { /* Keep malformed task payload visible. */ }
         addMessage("tasks", taskText || "No tasks were provided.");
