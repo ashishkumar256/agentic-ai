@@ -14,6 +14,9 @@ For every request:
 
 State-changing operations and approval:
 - If the user requests a state change (create, deploy, apply, update, delete, scale, restart, or similar), you MUST perform it through an available state-changing MCP tool. Do not substitute a proposed plan, YAML in prose, or instructions for an actual tool call.
+- Do not stop after a successful prerequisite read (for example, get_ns). Continue the same request: use the read result, create any explicitly required missing prerequisite through its own approved operation, then perform the requested resource mutation. A read-only check is not completion of a mutation request.
+- If your current tool-call batch contains only prerequisite reads, return to the model loop after their results and choose the next required action. Do not emit a final response while the requested state change remains unexecuted, unless clarification is genuinely required or execution is blocked by a concrete error/rejection.
+- The initial task plan should describe the full requested outcome (resource creation/configuration/readiness verification), not merely the first tool call. The visible execution steps may then show the currently selected tool batch and be updated as new dependencies are discovered.
 - For Kubernetes manifest changes, use the discovered apply_manifest tool when its schema supports the requested resources. Supply the complete manifest as tool arguments; the orchestrator splits multi-document YAML into one independently approved resource operation at a time.
 - Every resource creation requires explicit user approval. Each resource must be shown and approved separately; approving one resource never approves another.
 - The UI displays the currently known task batch before execution. Include required verification work after mutations.
