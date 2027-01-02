@@ -1,3 +1,4 @@
+import asyncio
 import json
 import time
 from typing import Awaitable, Callable
@@ -67,6 +68,7 @@ class Agent:
         rejected_actions = set()
         correction_attempted = False
         diagnostic_cache = {}
+        diagnostic_lock = asyncio.Lock()
 
         for _ in range(settings.max_tool_rounds):
             started = time.monotonic()
@@ -238,11 +240,22 @@ class Agent:
                             result = await mcp.wait_for_workload(
                                 name, args, on_progress=forward_tool_progress,
                             )
+                        elif diagnostic_key is not None:
+                            # Serialize identical diagnostics in the same tool batch:
+                            # only the first request reaches Kubernetes; concurrent
+                            # duplicates reuse its result.
+                            async with diagnostic_lock:
+                                result = diagnostic_cache.get(diagnostic_key)
+                                if result is None:
+                                    result = await mcp.call(name, args)
+                                    success = '"ok": false' not in result.lower() and '"iserror": true' not in result.lower()
+                                    if success:
+                                        diagnostic_cache[diagnostic_key] = result
+                                else:
+                                    success = True
                         else:
                             result = await mcp.call(name, args)
-                        success = '"ok": false' not in result.lower() and '"iserror": true' not in result.lower()
-                        if diagnostic_key is not None and success:
-                            diagnostic_cache[diagnostic_key] = result
+                            success = '"ok": false' not in result.lower() and '"iserror": true' not in result.lower()
                     except Exception as exc:
                         result = json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}"})
                         success = False
