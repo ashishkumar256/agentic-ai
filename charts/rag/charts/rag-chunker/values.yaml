@@ -1,0 +1,20 @@
+fullnameOverride: rag-chunker
+replicaCount: 1
+containerPort: 8000
+image:
+  repository: ashishkumar256/rag-chunker
+  tag: "4"
+  pullPolicy: IfNotPresent
+service:
+  type: NodePort
+  port: 8000
+  nodePort: 30802
+parser:
+  url: "http://rag-parser:8000"
+  syncInterval: 60
+embedder:
+  url: "http://rag-embedder:8000"
+batchSize: 100
+rag:
+  chunkSize: 900
+  chunkOverlap: 150

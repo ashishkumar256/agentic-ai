@@ -1,0 +1,41 @@
+fullnameOverride: rag-parser
+containerName: parser
+syncContainerName: sync
+
+replicaCount: 1
+containerPort: 8000
+
+image:
+  repository: ashishkumar256/rag-parser
+  tag: "5"
+  pullPolicy: IfNotPresent
+
+service:
+  type: NodePort
+  port: 8000
+  nodePort: 30801
+
+runbooks:
+  repository: https://github.com/ashishkumar256/agentic-ai.git
+  ref: master
+  period: 30s
+  httpPort: 2020
+  image: registry.k8s.io/git-sync/git-sync:v4.7.0
+  existingSecret: ""
+
+storage:
+  parsedDir: /data-parsed
+  accessMode: ReadWriteOnce
+  size: 5Gi
+  storageClassName: ""
+
+rag:
+  pdfParser: pymupdf
+  pdfDir: /data/runbooks
+  pdfHeaderMargin: 55
+  pdfFooterMargin: 40
+  scanInterval: 300
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

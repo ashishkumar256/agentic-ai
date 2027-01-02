@@ -1,0 +1,56 @@
+{{- $secretName := .Values.credentials.secretName | default "ai-agent-credentials" }}
+{{- $secretKey := .Values.credentials.secretKey | default "GROQ_API_KEY" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "orchestrator-agent.fullname" . }}
+  labels:
+    {{- include "orchestrator-agent.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "orchestrator-agent.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "orchestrator-agent.name" . }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      containers:
+        - name: orchestrator-agent
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: GROQ_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: {{ $secretKey }}
+            - name: KUBERNETES_MCP_URL
+              value: {{ .Values.config.kubernetesMcpUrl | quote }}
+            - name: RAG_ENABLED
+              value: {{ .Values.features.rag.enabled | default false | quote }}
+            {{- if .Values.features.rag.enabled }}
+            - name: RAG_URL
+              value: {{ required "rag.baseUrl is required when features.rag.enabled=true" .Values.rag.baseUrl | quote }}
+            - name: RAG_TIMEOUT_SECONDS
+              value: {{ .Values.rag.timeoutSeconds | default 30 | quote }}
+            - name: RAG_TOP_K
+              value: {{ .Values.rag.topK | default 5 | quote }}
+            {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            timeoutSeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
