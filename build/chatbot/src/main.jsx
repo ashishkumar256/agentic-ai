@@ -76,6 +76,15 @@ function renderInlineMarkdown(value, keyPrefix) {
   });
 }
 
+function splitTaskPlan(value) {
+  const text = String(value);
+  const match = text.match(/^\\s*(?:#{1,6}\\s*)?\\*\\*Task Plan\\*\\*\\s*\\n([\\s\\S]*?)(?:\\n\\s*---{3,}\\s*\\n|\\s*$)/i);
+  if (!match) return null;
+  const taskPlan = "**Task Plan**\\n" + match[1].trim();
+  const remainder = text.slice(match[0].length).trim();
+  return { taskPlan, remainder };
+}
+
 function renderMarkdown(value) {
   const lines = String(value).split("\n");
   const blocks = [];
@@ -131,7 +140,7 @@ function MessageCard({ message }) {
   const isLong = lineCount > 20;
   return <article className={"message " + message.type}>
     <div className="message-header">
-      <div className="message-label">{message.type === "user" ? "YOU" : message.type === "agent" ? "AGENT" : message.type === "action" ? "TOOL RESULT" : message.type === "status" ? "CONNECTION / EXECUTION" : message.type === "final" ? "AGENT RESPONSE" : message.type === "input" ? "INPUT" : message.type === "tasks" ? "TASKS" : message.type === "error" ? "ERROR" : "DETAIL"}</div>
+      <div className="message-label">{message.type === "user" ? "YOU" : message.type === "agent" ? "AGENT" : message.type === "action" ? "TOOL RESULT" : message.type === "status" ? "CONNECTION / EXECUTION" : message.type === "final" ? "AGENT RESPONSE" : message.type === "input" ? "INPUT" : message.type === "tasks" ? "TASK PLAN" : message.type === "error" ? "ERROR" : "DETAIL"}</div>
       <time className="message-time" dateTime={new Date(message.timestamp).toISOString()} title={new Date(message.timestamp).toLocaleString()}>{new Date(message.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false })}</time>
     </div>
     <div className="message-content">
@@ -257,7 +266,13 @@ function App() {
         addMessage("input", value.replace(/^\[Input\]\s*/, ""));
         setBusy(false);
       } else if (value.startsWith("[Final:")) {
-        addMessage(value.includes("incomplete") ? "error" : "final", value);
+        const split = splitTaskPlan(value);
+        if (split) {
+          addMessage("tasks", split.taskPlan);
+          if (split.remainder) addMessage(value.includes("incomplete") ? "error" : "final", split.remainder);
+        } else {
+          addMessage(value.includes("incomplete") ? "error" : "final", value);
+        }
         setBusy(false);
       } else if (value === "Please reply y or n.") {
         addMessage("error", "The Agent expects an approval response of y or n.");
@@ -300,7 +315,7 @@ function App() {
   function vote(approved) {
     if (socket.current?.readyState !== WebSocket.OPEN) return;
     socket.current.send(approved ? "y" : "n");
-    addMessage("status", approved ? "Approval response sent." : "Rejection sent.");
+    addMessage("status", approved ? "✅ Approved" : "❌ Rejected");
     setApproval(null);
   }
 
@@ -324,7 +339,7 @@ function App() {
         <div className="messages" ref={scroll}>
           {messages.length === 0 && <div className="empty"><div className="empty-icon"><Activity size={22}/></div><strong>Ready when you are</strong><span>Connect to an Agent endpoint to begin.</span></div>}
           {messages.map((m) => <MessageCard key={m.id} message={m}/>)} 
-          {approval && <div className="approval"><div className="approval-title"><ShieldCheck size={17}/> Approval required</div><p>Review the proposed operation before allowing the Agent to continue.</p><pre>{approval.yaml}</pre><div className="approval-actions"><button className="reject" onClick={() => vote(false)}><X size={16}/> Reject</button><button className="approve" onClick={() => vote(true)}><Check size={16}/> Approve action</button></div></div>}
+          {approval && <div className="approval"><div className="approval-title"><ShieldCheck size={17}/> Approval required</div><p>Review the proposed operation before allowing the Agent to continue.</p><pre>{approval.yaml}</pre><div className="approval-actions"><button className="reject" onClick={() => vote(false)}>❌ Reject</button><button className="approve" onClick={() => vote(true)}>✅ Approve</button></div></div>}
           {busy && !approval && <div className="working"><span className="spinner"/><span>Waiting for Agent response…</span></div>}
         </div>
         <form className="composer" onSubmit={sendMessage}><textarea value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Send a message to the connected Agent…" rows="2" onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(e); } }}/><button type="submit" disabled={!draft.trim() || busy || connection !== "connected"} aria-label="Send message"><Send size={17}/></button></form>
