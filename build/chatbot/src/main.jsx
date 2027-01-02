@@ -130,7 +130,10 @@ function MessageCard({ message }) {
   const lineCount = String(message.text).split("\n").length;
   const isLong = lineCount > 20;
   return <article className={"message " + message.type}>
-    <div className="message-label">{message.type === "user" ? "YOU" : message.type === "agent" ? "AGENT" : message.type === "action" ? "TOOL RESULT" : message.type === "status" ? "CONNECTION / EXECUTION" : message.type === "final" ? "COMPLETION" : message.type === "error" ? "ERROR" : "DETAIL"}</div>
+    <div className="message-header">
+      <div className="message-label">{message.type === "user" ? "YOU" : message.type === "agent" ? "AGENT" : message.type === "action" ? "TOOL RESULT" : message.type === "status" ? "CONNECTION / EXECUTION" : message.type === "final" ? "COMPLETION" : message.type === "error" ? "ERROR" : "DETAIL"}</div>
+      <time className="message-time" dateTime={new Date(message.timestamp).toISOString()} title={new Date(message.timestamp).toLocaleString()}>{new Date(message.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false })}</time>
+    </div>
     <div className="message-content">
       <div className={"message-body" + (isLong ? (expanded ? " expanded" : " collapsed") : "")}>
         {renderMarkdown(message.text)}
@@ -178,7 +181,7 @@ function App() {
   }
 
   function addMessage(type, text) {
-    setMessages((items) => [...items, { id: createMessageId(), type, text }]);
+    setMessages((items) => [...items, { id: createMessageId(), type, text, timestamp: Date.now() }]);
   }
 
   function connect() {
