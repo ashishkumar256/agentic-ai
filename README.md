@@ -255,6 +255,9 @@ End-to-end acceptance sequence:
 12. Confirm a mutation request that receives only a clarifying question and performs no mutation is reported as incomplete, never completed.
 13. Ask for a missing namespace when checking a named workload without namespace; the turn must end as `awaiting_user_input`, not `completed`. Keep the WebSocket open, accept the namespace in the next user message, resume the original status request from conversation history, and return the actual workload status.
 14. Confirm a clarification reply is not treated as a new unrelated request and the same missing-detail question is not repeated.
+15. Confirm the UI shows a **TASKS** card before each planned tool batch, uses **INPUT** for clarification prompts, and retains **AGENT RESPONSE** for final responses.
+16. Submit a multi-document manifest and confirm each resource receives a separate approval card and API operation; rejecting one resource must stop later documents.
+17. Confirm every create operation requires approval, including dedicated `create_*` MCP tools and resources submitted through `apply_manifest`.
 13. Confirm responses stay targeted and bounded.
 
 ## Optional RAG integration
@@ -317,8 +320,10 @@ The `chatbot` service is a lightweight, configurable browser WebSocket client. I
 
 The client currently implements the Orchestrator's existing text-frame contract:
 - Send user messages as JSON with a `message` field.
-- Display `[Status]`, `[Action:]`, `[Agent]`, and `[Final:]` text frames.
-- Display the approval payload and prompt, then send raw `y` or `n`.
+- Display `[Tasks]` as a task list before executing each currently known task batch.
+- Display `[Status]`, `[Action:]`, `[Agent]`, `[Input]`, and `[Final:]` text frames. Clarification requests use **INPUT**; final agent responses use **AGENT RESPONSE**.
+- Display the approval payload and prompt, then send raw `y` or `n`. Each resource in a multi-document manifest receives its own approval card and is applied separately. Rejecting one resource stops the remaining resources in that manifest.
+- Every non-read-only MCP operation, including dedicated `create_*` operations, requires explicit interactive approval.
 - Keep the WebSocket open after a request completes so the same connection can carry further requests.
 - Allow the user to connect to and disconnect from a configurable `ws://` or `wss://` endpoint.
 
