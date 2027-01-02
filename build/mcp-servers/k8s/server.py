@@ -351,12 +351,28 @@ def get_ds(name: str, namespace: str) -> dict:
 
 @mcp.tool()
 def get_svc(name: str, namespace: str) -> dict:
-    """Get one named Service and its type, cluster IP, ports and selectors."""
+    """Get one named Service's type, cluster IP, ports, selector and ready/not-ready endpoint addresses."""
     obj=_get(core,"read_namespaced_service",name,namespace)
     if obj is None: return _not_found("Service",name,namespace)
+    endpoint_obj=_get(core,"read_namespaced_endpoints",name,namespace)
+    ready_endpoints=[]
+    not_ready_endpoints=[]
+    if endpoint_obj is not None:
+        for subset in (endpoint_obj.subsets or []):
+            for address in (subset.addresses or []):
+                ready_endpoints.append({
+                    "ip":address.ip,
+                    "pod":address.target_ref.name if address.target_ref else None,
+                })
+            for address in (subset.not_ready_addresses or []):
+                not_ready_endpoints.append({
+                    "ip":address.ip,
+                    "pod":address.target_ref.name if address.target_ref else None,
+                })
     return {"kind":"Service","name":name,"namespace":namespace,"type":obj.spec.type,
             "cluster_ip":obj.spec.cluster_ip,"ports":[_out(p) for p in (obj.spec.ports or [])],
-            "selector":obj.spec.selector or {}}
+            "selector":obj.spec.selector or {},
+            "ready_endpoints":ready_endpoints,"not_ready_endpoints":not_ready_endpoints}
 
 @mcp.tool()
 def get_pvc(name: str, namespace: str) -> dict:
