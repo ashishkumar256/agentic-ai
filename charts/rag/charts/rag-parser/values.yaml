@@ -16,7 +16,7 @@ service:
   nodePort: 30801
 
 runbooks:
-  repository: https://github.com/ashishkumar256/rag.git
+  repository: https://github.com/ashishkumar256/agentic-ai.git
   ref: master
   period: 30s
   httpPort: 2020
