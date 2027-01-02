@@ -188,6 +188,8 @@ async def chat(ws: WebSocket):
                 except (TypeError, ValueError, json.JSONDecodeError):
                     pass
             await ws.send_text(f"[Action: {event['step']}, Status: {status}, Result: {event['result']}]")
+        elif event["type"] == "task_plan":
+            await ws.send_text("[Tasks] " + json.dumps(event.get("tasks", []), ensure_ascii=False))
         elif event["type"] == "final":
             await ws.send_text("[Agent] " + event["message"])
 
@@ -251,9 +253,9 @@ async def chat(ws: WebSocket):
                     or failed > 0
                 )
                 if answer.startswith("Awaiting user input:"):
-                    # A clarification is a paused turn, not a completed or failed task.
-                    # Keep the WebSocket open; the next user message resumes from history.
-                    await ws.send_text("[Final: awaiting_user_input; clarification required.]")
+                    # Clarification is an input request, not an execution outcome.
+                    # The next user message resumes the original request from history.
+                    await ws.send_text("[Input] " + answer.removeprefix("Awaiting user input:").strip())
                 elif answer.startswith("Execution incomplete: The requested change was not executed."):
                     await ws.send_text("[Final: incomplete; requested state change was not executed.]")
                 elif answer.startswith("Execution incomplete: The change was applied, but"):
