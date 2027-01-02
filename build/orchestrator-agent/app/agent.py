@@ -2,6 +2,7 @@ import json
 import time
 from typing import Awaitable, Callable
 import logging
+import re
 from urllib.parse import urlsplit
 from openai import AsyncOpenAI
 from app.config import settings
@@ -55,7 +56,12 @@ class Agent:
                 ),
             })
         if history:
-            messages.extend(history[-settings.max_history_messages:])
+            # History contains the actual assistant tool_calls and matching tool
+            # results, not just a paraphrase of the previous final answer.
+            messages.extend(
+                item for item in history
+                if item.get("role") in {"user", "assistant", "tool"}
+            )
         messages.append({"role": "user", "content": request})
         executions, step = [], 0
         rejected_actions = set()
@@ -116,7 +122,23 @@ class Agent:
                         ),
                     })
                     continue
-                if approval_in_prose or answer.startswith("Execution incomplete:"):
+                # A state-changing request is not complete unless a state-changing
+                # tool actually succeeded. Asking for already-known details or merely
+                # describing a manifest must never produce a completed turn.
+                mutation_intent = bool(re.match(
+                    r"^\\s*(?:(?:please|kindly)\\s+)?"
+                    r"(?:create|deploy|apply|update|delete|remove|scale|restart|install|uninstall|patch|expose|rollback|roll back)\\b",
+                    request, re.IGNORECASE,
+                ))
+                successful_mutation = any(
+                    item.get("success")
+                    and not item.get("tool", "").startswith(("get_", "list_"))
+                    and item.get("tool") not in {"wait_for_deployment", "wait_for_statefulset"}
+                    for item in executions
+                )
+                if mutation_intent and not successful_mutation:
+                    answer = "Execution incomplete: The requested change was not executed. " + answer
+                elif approval_in_prose or answer.startswith("Execution incomplete:"):
                     answer = "Execution incomplete: " + answer
                 if progress:
                     await progress({"type": "final", "message": answer})
