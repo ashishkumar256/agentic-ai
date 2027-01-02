@@ -271,7 +271,6 @@ class Agent:
             if write_calls and read_calls:
                 # Finish independent read-only gathering first. Defer writes so
                 # the model can re-plan using the gathered facts.
-                import asyncio
                 read_results=await asyncio.gather(*(execute(*item) for item in read_calls))
                 for item,result in zip(read_calls,read_results):
                     result_by_id[item[0].id]=result
@@ -295,7 +294,6 @@ class Agent:
                         "success":False,"status":"not_executed","result":result})
                     result_by_id[call.id]=result
             else:
-                import asyncio
                 read_results=await asyncio.gather(*(execute(*item) for item in read_calls))
                 for item,result in zip(read_calls,read_results):
                     result_by_id[item[0].id]=result
