@@ -125,6 +125,19 @@ class Agent:
                         ),
                     })
                     continue
+                # A clarification question pauses the current task. It is neither
+                # successful completion nor an execution failure. The next user turn
+                # is appended to the same conversation history and can supply the detail.
+                clarification_required = (
+                    "?" in answer
+                    and bool(re.search(
+                        r"\\b(?:which|what|provide|specify|share|tell me|could you|please confirm|need to know)\\b",
+                        answer,
+                        re.IGNORECASE,
+                    ))
+                )
+                if clarification_required:
+                    answer = "Awaiting user input: " + answer
                 # A state-changing request is not complete unless a state-changing
                 # tool actually succeeded. Asking for already-known details or merely
                 # describing a manifest must never produce a completed turn.
@@ -151,12 +164,13 @@ class Agent:
                         for item in executions[mutation_indices[-1] + 1:]
                     )
                 )
-                if mutation_intent and not successful_mutation:
-                    answer = "Execution incomplete: The requested change was not executed. " + answer
-                elif mutation_intent and not verified_after_mutation:
-                    answer = "Execution incomplete: The change was applied, but a subsequent read did not verify the requested end state. " + answer
-                elif approval_in_prose or answer.startswith("Execution incomplete:"):
-                    answer = "Execution incomplete: " + answer
+                if not clarification_required:
+                    if mutation_intent and not successful_mutation:
+                        answer = "Execution incomplete: The requested change was not executed. " + answer
+                    elif mutation_intent and not verified_after_mutation:
+                        answer = "Execution incomplete: The change was applied, but a subsequent read did not verify the requested end state. " + answer
+                    elif approval_in_prose or answer.startswith("Execution incomplete:"):
+                        answer = "Execution incomplete: " + answer
                 if progress:
                     await progress({"type": "final", "message": answer})
                 return answer, executions, messages
