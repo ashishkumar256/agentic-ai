@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Activity, Check, PlugZap, Send, ShieldCheck, Unplug, X } from "lucide-react";
+import { Activity, Check, PlugZap, Send, ShieldCheck, Trash2, Unplug, X } from "lucide-react";
 import "./style.css";
 
 // The Agent's legacy text protocol wraps MCP output in an [Action: ... Result: ...] frame.
@@ -63,6 +63,81 @@ function formatApprovalDetail(frame) {
   } catch {
     return frame;
   }
+}
+
+function renderInlineMarkdown(value, keyPrefix) {
+  const pattern = /(\\*\\*[^*]+\\*\\*|`[^`]+\`|\\*[^*]+\\*)/g;
+  return value.split(pattern).filter(Boolean).map((part, index) => {
+    const key = keyPrefix + "-" + index;
+    if (part.startsWith("**") && part.endsWith("**")) return <strong key={key}>{part.slice(2, -2)}</strong>;
+    if (part.startsWith("`") && part.endsWith("`")) return <code className="inline-code" key={key}>{part.slice(1, -1)}</code>;
+    if (part.startsWith("*") && part.endsWith("*")) return <em key={key}>{part.slice(1, -1)}</em>;
+    return <React.Fragment key={key}>{part}</React.Fragment>;
+  });
+}
+
+function renderMarkdown(value) {
+  const lines = String(value).split("\n");
+  const blocks = [];
+  let paragraph = [];
+  let codeLines = [];
+  let inCode = false;
+  let codeLanguage = "";
+
+  const flushParagraph = () => {
+    if (paragraph.length) {
+      blocks.push(<div className="markdown-paragraph" key={"p-" + blocks.length}>
+        {paragraph.map((line, index) => <React.Fragment key={index}>
+          {index > 0 && <br/>}{renderInlineMarkdown(line, "line-" + index)}
+        </React.Fragment>)}
+      </div>);
+      paragraph = [];
+    }
+  };
+
+  lines.forEach((line) => {
+    if (line.trimStart().startsWith("```")) {
+      if (!inCode) {
+        flushParagraph();
+        inCode = true;
+        codeLanguage = line.trim().slice(3).trim();
+        codeLines = [];
+      } else {
+        blocks.push(<pre className="markdown-code" key={"code-" + blocks.length}>
+          {codeLanguage && <span className="code-language">{codeLanguage}</span>}
+          <code>{codeLines.join("\n")}</code>
+        </pre>);
+        inCode = false;
+        codeLanguage = "";
+      }
+    } else if (inCode) {
+      codeLines.push(line);
+    } else if (line === "") {
+      flushParagraph();
+    } else {
+      paragraph.push(line);
+    }
+  });
+  if (inCode) {
+    blocks.push(<pre className="markdown-code" key={"code-" + blocks.length}><code>{codeLines.join("\n")}</code></pre>);
+  }
+  flushParagraph();
+  return blocks;
+}
+
+function MessageCard({ message }) {
+  const [expanded, setExpanded] = useState(false);
+  const lineCount = String(message.text).split("\n").length;
+  const isLong = lineCount > 20;
+  return <article className={"message " + message.type}>
+    <div className="message-label">{message.type === "user" ? "YOU" : message.type === "agent" ? "AGENT" : message.type === "action" ? "TOOL RESULT" : message.type === "status" ? "CONNECTION / EXECUTION" : message.type === "final" ? "COMPLETION" : message.type === "error" ? "ERROR" : "DETAIL"}</div>
+    <div className={"message-body" + (isLong ? (expanded ? " expanded" : " collapsed") : "")}>
+      {renderMarkdown(message.text)}
+    </div>
+    {isLong && <button className="expand-message" onClick={() => setExpanded((value) => !value)}>
+      {expanded ? "Collapse" : "Expand"} · {lineCount} lines
+    </button>}
+  </article>;
 }
 
 function App() {
@@ -183,6 +258,13 @@ function App() {
     setApproval(null);
   }
 
+  function clearChat() {
+    setMessages([]);
+    setDraft("");
+    setApproval(null);
+    pendingApprovalText.current = "";
+  }
+
   function sendMessage(event) {
     event.preventDefault();
     const message = draft.trim();
@@ -217,13 +299,10 @@ function App() {
           </div>
           <span className="connection-help">Use a WebSocket URL reachable from this browser. HTTPS pages require wss://.</span>
         </div>
-        <div className="panel-heading"><div><strong>Conversation</strong><span>One connection · multiple requests</span></div><div className="endpoint"><PlugZap size={14}/><span>WebSocket</span></div></div>
+        <div className="panel-heading"><div><strong>Conversation</strong><span>One connection · multiple requests</span></div><div className="heading-actions"><div className="endpoint"><PlugZap size={14}/><span>WebSocket</span></div><button className="clear-button" onClick={clearChat} disabled={messages.length === 0 && !approval}><Trash2 size={14}/> Clear chat</button></div></div>
         <div className="messages" ref={scroll}>
           {messages.length === 0 && <div className="empty"><div className="empty-icon"><Activity size={22}/></div><strong>Ready when you are</strong><span>Connect to an Agent endpoint to begin.</span></div>}
-          {messages.map((m) => <article key={m.id} className={"message " + m.type}>
-            <div className="message-label">{m.type === "user" ? "YOU" : m.type === "agent" ? "AGENT" : m.type === "action" ? "TOOL RESULT" : m.type === "status" ? "CONNECTION / EXECUTION" : m.type === "final" ? "COMPLETION" : m.type === "error" ? "ERROR" : "DETAIL"}</div>
-            <pre>{m.text}</pre>
-          </article>)}
+          {messages.map((m) => <MessageCard key={m.id} message={m}/>)} 
           {approval && <div className="approval"><div className="approval-title"><ShieldCheck size={17}/> Approval required</div><p>Review the proposed operation before allowing the Agent to continue.</p><pre>{approval.yaml}</pre><div className="approval-actions"><button className="reject" onClick={() => vote(false)}><X size={16}/> Reject</button><button className="approve" onClick={() => vote(true)}><Check size={16}/> Approve action</button></div></div>}
           {busy && !approval && <div className="working"><span className="spinner"/><span>Waiting for Agent response…</span></div>}
         </div>
