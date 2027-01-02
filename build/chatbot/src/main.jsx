@@ -246,8 +246,11 @@ function App() {
       } else if (value.startsWith("[Tasks]")) {
         let taskText = value.replace(/^\[Tasks\]\s*/, "");
         try {
-          const tasks = JSON.parse(taskText);
-          taskText = tasks.map((task, index) => (index + 1) + ". " + task.title).join("\n");
+          const plan = JSON.parse(taskText);
+          const overview = typeof plan.overview === "string" ? plan.overview.trim() : "";
+          const tasks = Array.isArray(plan.tasks) ? plan.tasks : [];
+          taskText = (overview ? overview + "\n\n" : "") +
+            tasks.map((task, index) => (index + 1) + ". " + task.title).join("\n");
         } catch { /* Keep malformed task payload visible. */ }
         addMessage("tasks", taskText || "No tasks were provided.");
       } else if (value.startsWith("[Input]")) {
