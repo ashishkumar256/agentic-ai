@@ -131,7 +131,7 @@ class Agent:
                 clarification_required = (
                     "?" in answer
                     and bool(re.search(
-                        r"\\b(?:which|what|provide|specify|share|tell me|could you|please confirm|need to know)\\b",
+                        r"\b(?:which|what|provide|specify|share|tell me|could you|please confirm|need to know)\b",
                         answer,
                         re.IGNORECASE,
                     ))
