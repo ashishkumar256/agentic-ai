@@ -66,7 +66,7 @@ function formatApprovalDetail(frame) {
 }
 
 function renderInlineMarkdown(value, keyPrefix) {
-  const pattern = /(\\*\\*[^*]+\\*\\*|`[^`]+\`|\\*[^*]+\\*)/g;
+  const pattern = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g;
   return value.split(pattern).filter(Boolean).map((part, index) => {
     const key = keyPrefix + "-" + index;
     if (part.startsWith("**") && part.endsWith("**")) return <strong key={key}>{part.slice(2, -2)}</strong>;
