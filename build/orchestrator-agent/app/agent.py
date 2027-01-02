@@ -189,6 +189,8 @@ class Agent:
                     return cached
                 step += 1
                 progress_count = 0
+                # Every execution path must define success before recording the result.
+                success = False
                 if parse_error:
                     result = json.dumps({"ok": False, "error": parse_error})
                     success = False
@@ -240,6 +242,7 @@ class Agent:
                             result = await mcp.wait_for_workload(
                                 name, args, on_progress=forward_tool_progress,
                             )
+                            success = '"ok": false' not in result.lower() and '"iserror": true' not in result.lower()
                         elif diagnostic_key is not None:
                             # Serialize identical diagnostics in the same tool batch:
                             # only the first request reaches Kubernetes; concurrent
