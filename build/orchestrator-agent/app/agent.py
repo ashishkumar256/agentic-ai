@@ -129,8 +129,8 @@ class Agent:
                 # tool actually succeeded. Asking for already-known details or merely
                 # describing a manifest must never produce a completed turn.
                 mutation_intent = bool(re.match(
-                    r"^\s*(?:(?:please|kindly)\s+)?"
-                    r"(?:create|deploy|apply|update|delete|remove|scale|restart|install|uninstall|patch|expose|rollback|roll back)\b",
+                    r"^\s*(?:(?:please|kindly)\s+)?(?:(?:can|could|would)\s+you\s+)?"
+                    r"(?:create|add|deploy|apply|update|delete|remove|scale|restart|install|uninstall|patch|expose|provision|configure|rollback|roll back)\b",
                     request, re.IGNORECASE,
                 ))
                 mutation_indices = [
