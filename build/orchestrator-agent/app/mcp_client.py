@@ -139,7 +139,7 @@ class MCPConnection:
         started = time.monotonic()
         deadline = started + timeout
         history = []
-        total = max(1, (timeout + interval - 1) // interval + 1)
+        total = max(1, (timeout + interval - 1) // interval)
 
         def decode(raw):
             value = json.loads(raw)
