@@ -332,6 +332,8 @@ def get_sts(name: str, namespace: str) -> dict:
     rolling=strategy.rolling_update if strategy else None
     partition=(rolling.partition or 0) if rolling else 0
     return {"kind":"StatefulSet","name":name,"namespace":namespace,"replicas":obj.spec.replicas,
+            "service_name":obj.spec.service_name,
+            "selector":obj.spec.selector.match_labels or {},
             "generation":obj.metadata.generation or 0,"observed_generation":s.observed_generation or 0,
             "partition":partition,"update_strategy":strategy.type if strategy and strategy.type else "RollingUpdate",
             "ready_replicas":s.ready_replicas or 0,"current_replicas":s.current_replicas or 0,
