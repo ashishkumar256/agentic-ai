@@ -260,7 +260,7 @@ End-to-end acceptance sequence:
 17. Confirm the UI shows a **TASKS** card before each planned tool batch, uses **INPUT** for clarification prompts, and retains **AGENT RESPONSE** for final responses.
 18. Submit a multi-document manifest and confirm each resource receives a separate approval card and API operation; rejecting one resource must stop later documents.
 19. Confirm every create operation requires approval, including dedicated `create_*` MCP tools and resources submitted through `apply_manifest`.
-13. Confirm responses stay targeted and bounded.
+20. Confirm responses stay targeted and bounded.
 
 ## Optional RAG integration
 
