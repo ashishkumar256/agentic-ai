@@ -331,9 +331,16 @@ def get_sts(name: str, namespace: str) -> dict:
     strategy=obj.spec.update_strategy
     rolling=strategy.rolling_update if strategy else None
     partition=(rolling.partition or 0) if rolling else 0
+    container_ports=[
+        {"container":container.name,"name":port.name,"port":port.container_port,
+         "protocol":port.protocol or "TCP"}
+        for container in (obj.spec.template.spec.containers or [])
+        for port in (container.ports or [])
+    ]
     return {"kind":"StatefulSet","name":name,"namespace":namespace,"replicas":obj.spec.replicas,
             "service_name":obj.spec.service_name,
             "selector":obj.spec.selector.match_labels or {},
+            "container_ports":container_ports,
             "generation":obj.metadata.generation or 0,"observed_generation":s.observed_generation or 0,
             "partition":partition,"update_strategy":strategy.type if strategy and strategy.type else "RollingUpdate",
             "ready_replicas":s.ready_replicas or 0,"current_replicas":s.current_replicas or 0,
