@@ -191,10 +191,10 @@ The Orchestrator Agent identifies failed integrations in server logs using the s
 Build the two images from their dedicated clean contexts:
 
 ```bash
-docker build -t ashishkumar256/k8s-mcp-server:dev_v2 -f build/mcp-servers/k8s/Dockerfile build/mcp-servers/k8s
-docker build -t ashishkumar256/orchestrator-agent:dev_v2 -f build/orchestrator-agent/Dockerfile build/orchestrator-agent
-docker push ashishkumar256/k8s-mcp-server:dev_v2
-docker push ashishkumar256/orchestrator-agent:dev_v2
+docker build -t ashishkumar256/k8s-mcp-server:dev -f build/mcp-servers/k8s/Dockerfile build/mcp-servers/k8s
+docker build -t ashishkumar256/orchestrator-agent:dev -f build/orchestrator-agent/Dockerfile build/orchestrator-agent
+docker push ashishkumar256/k8s-mcp-server:dev
+docker push ashishkumar256/orchestrator-agent:dev
 ```
 
 Deploy only Kubernetes MCP and the standalone Orchestrator Agent chart:
@@ -253,11 +253,13 @@ End-to-end acceptance sequence:
 10. Verify approval, rejection, no rejected-action retry, and no HTTP mutation without approval.
 11. Create a Service for an existing StatefulSet in a follow-up turn; confirm the original manifest selector and `serviceName` are reused without asking the user again, and verify the Service endpoints.
 12. Confirm a mutation request that receives only a clarifying question and performs no mutation is reported as incomplete, never completed.
-13. Ask for a missing namespace when checking a named workload without namespace; the turn must end as `awaiting_user_input`, not `completed`. Keep the WebSocket open, accept the namespace in the next user message, resume the original status request from conversation history, and return the actual workload status.
-14. Confirm a clarification reply is not treated as a new unrelated request and the same missing-detail question is not repeated.
-15. Confirm the UI shows a **TASKS** card before each planned tool batch, uses **INPUT** for clarification prompts, and retains **AGENT RESPONSE** for final responses.
-16. Submit a multi-document manifest and confirm each resource receives a separate approval card and API operation; rejecting one resource must stop later documents.
-17. Confirm every create operation requires approval, including dedicated `create_*` MCP tools and resources submitted through `apply_manifest`.
+13. For a mutation request whose first model decision only calls a successful read-only prerequisite (for example, `get_ns`), confirm the orchestrator continues the same request and obtains the required mutation approval rather than ending the turn as incomplete.
+14. Confirm a state-change request cannot be considered fulfilled by a task plan or prerequisite read alone; it must execute the requested mutation and verify the resulting state, or clearly stop for clarification, rejection, or a concrete execution blocker.
+15. Ask for a missing namespace when checking a named workload without namespace; the turn must end as `awaiting_user_input`, not `completed`. Keep the WebSocket open, accept the namespace in the next user message, resume the original status request from conversation history, and return the actual workload status.
+16. Confirm a clarification reply is not treated as a new unrelated request and the same missing-detail question is not repeated.
+17. Confirm the UI shows a **TASKS** card before each planned tool batch, uses **INPUT** for clarification prompts, and retains **AGENT RESPONSE** for final responses.
+18. Submit a multi-document manifest and confirm each resource receives a separate approval card and API operation; rejecting one resource must stop later documents.
+19. Confirm every create operation requires approval, including dedicated `create_*` MCP tools and resources submitted through `apply_manifest`.
 13. Confirm responses stay targeted and bounded.
 
 ## Optional RAG integration
@@ -307,7 +309,7 @@ helm upgrade --install orchestrator-agent charts/orchestrator-agent -n ai \
 
 ## Development rules
 
-- Work on `dev_v2` unless explicitly instructed otherwise.
+- Work on `dev` unless explicitly instructed otherwise.
 - Update this README in the same change whenever architecture, interfaces, status, commands, configuration or acceptance criteria change.
 - Make coherent milestone commits; do not accumulate speculative patches.
 - Never claim tests, builds, pushes or deployments passed unless they were actually executed.
@@ -334,8 +336,8 @@ This makes the endpoint configurable, but does not make every possible WebSocket
 Run the following from the repository root:
 
 ```bash
-docker build -t ashishkumar256/chatbot:dev_v2 ./build/chatbot
-docker push ashishkumar256/chatbot:dev_v2
+docker build -t ashishkumar256/chatbot:dev ./build/chatbot
+docker push ashishkumar256/chatbot:dev
 ```
 
 ### Deploy
