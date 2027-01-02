@@ -152,6 +152,10 @@ class MCPConnection:
                 break
             return value
 
+        # Allow the workload controller and Kubernetes API to publish an initial status
+        # before the first snapshot; subsequent reads remain interval-spaced.
+        await asyncio.sleep(min(interval, max(0, deadline - time.monotonic())))
+
         while True:
             raw = await self.call(read_tool, {"name": resource_name, "namespace": namespace})
             snapshot = decode(raw)
