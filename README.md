@@ -253,6 +253,8 @@ End-to-end acceptance sequence:
 10. Verify approval, rejection, no rejected-action retry, and no HTTP mutation without approval.
 11. Create a Service for an existing StatefulSet in a follow-up turn; confirm the original manifest selector and `serviceName` are reused without asking the user again, and verify the Service endpoints.
 12. Confirm a mutation request that receives only a clarifying question and performs no mutation is reported as incomplete, never completed.
+13. Ask for a missing namespace when checking a named workload without namespace; the turn must end as `awaiting_user_input`, not `completed`. Keep the WebSocket open, accept the namespace in the next user message, resume the original status request from conversation history, and return the actual workload status.
+14. Confirm a clarification reply is not treated as a new unrelated request and the same missing-detail question is not repeated.
 13. Confirm responses stay targeted and bounded.
 
 ## Optional RAG integration
