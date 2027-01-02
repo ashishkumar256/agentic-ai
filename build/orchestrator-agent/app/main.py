@@ -250,7 +250,11 @@ async def chat(ws: WebSocket):
                     answer.startswith(("Stopped because", "Execution incomplete:"))
                     or failed > 0
                 )
-                if answer.startswith("Execution incomplete: The requested change was not executed."):
+                if answer.startswith("Awaiting user input:"):
+                    # A clarification is a paused turn, not a completed or failed task.
+                    # Keep the WebSocket open; the next user message resumes from history.
+                    await ws.send_text("[Final: awaiting_user_input; clarification required.]")
+                elif answer.startswith("Execution incomplete: The requested change was not executed."):
                     await ws.send_text("[Final: incomplete; requested state change was not executed.]")
                 elif answer.startswith("Execution incomplete: The change was applied, but"):
                     await ws.send_text("[Final: incomplete; change applied but end state was not verified.]")
