@@ -131,14 +131,28 @@ class Agent:
                     r"(?:create|deploy|apply|update|delete|remove|scale|restart|install|uninstall|patch|expose|rollback|roll back)\b",
                     request, re.IGNORECASE,
                 ))
-                successful_mutation = any(
-                    item.get("success")
+                mutation_indices = [
+                    index for index, item in enumerate(executions)
+                    if item.get("success")
                     and not item.get("tool", "").startswith(("get_", "list_"))
                     and item.get("tool") not in {"wait_for_deployment", "wait_for_statefulset"}
-                    for item in executions
+                ]
+                successful_mutation = bool(mutation_indices)
+                verified_after_mutation = (
+                    successful_mutation
+                    and any(
+                        item.get("success")
+                        and (
+                            item.get("tool", "").startswith(("get_", "list_"))
+                            or item.get("tool") in {"wait_for_deployment", "wait_for_statefulset"}
+                        )
+                        for item in executions[mutation_indices[-1] + 1:]
+                    )
                 )
                 if mutation_intent and not successful_mutation:
                     answer = "Execution incomplete: The requested change was not executed. " + answer
+                elif mutation_intent and not verified_after_mutation:
+                    answer = "Execution incomplete: The change was applied, but a subsequent read did not verify the requested end state. " + answer
                 elif approval_in_prose or answer.startswith("Execution incomplete:"):
                     answer = "Execution incomplete: " + answer
                 if progress:
