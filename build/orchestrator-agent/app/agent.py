@@ -206,7 +206,11 @@ class Agent:
                     summary = ", ".join(str(k) + "=" + str(v) for k, v in list(args.items())[:3])
                     planned_tasks.append({"title": tool_name.replace("_", " ") + ((" (" + summary + ")") if summary else ""), "tool": tool_name})
             if progress and planned_tasks:
-                await progress({"type": "task_plan", "tasks": planned_tasks})
+                await progress({
+                    "type": "task_plan",
+                    "overview": (message.content or "").strip(),
+                    "tasks": planned_tasks,
+                })
 
             async def execute(call, args, parse_error):
                 nonlocal step
