@@ -66,6 +66,7 @@ class Agent:
         executions, step = [], 0
         rejected_actions = set()
         correction_attempted = False
+        diagnostic_cache = {}
 
         for _ in range(settings.max_tool_rounds):
             started = time.monotonic()
@@ -158,9 +159,20 @@ class Agent:
 
             async def execute(call, args, parse_error):
                 nonlocal step
+                name = call.function.name
+                diagnostic_key = (
+                    json.dumps(args, sort_keys=True, separators=(",", ":"))
+                    if name == "get_workload_diagnostics" and not parse_error else None
+                )
+                if diagnostic_key is not None and diagnostic_key in diagnostic_cache:
+                    cached = diagnostic_cache[diagnostic_key]
+                    executions.append({
+                        "tool": name, "arguments": args, "success": True,
+                        "status": "reused", "result": cached[:1800],
+                    })
+                    return cached
                 step += 1
                 progress_count = 0
-                name = call.function.name
                 if parse_error:
                     result = json.dumps({"ok": False, "error": parse_error})
                     success = False
@@ -215,6 +227,8 @@ class Agent:
                         else:
                             result = await mcp.call(name, args)
                         success = '"ok": false' not in result.lower() and '"iserror": true' not in result.lower()
+                        if diagnostic_key is not None and success:
+                            diagnostic_cache[diagnostic_key] = result
                     except Exception as exc:
                         result = json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}"})
                         success = False
