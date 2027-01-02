@@ -80,7 +80,7 @@ Use `get_<resource>` when the resource identity is known.
 | `get_ns(name)` | Check one namespace; returns `<name> ns exists` or `<name> ns does not exist`. |
 | `get_pod(name, namespace)` | Inspect one Pod, its container states, restarts, node and owner chain. |
 | `get_deploy(name, namespace)` | Inspect one Deployment's rollout status. |
-| `get_sts(name, namespace)` | Inspect one StatefulSet's rollout status, governing Service name and pod selector. |
+| `get_sts(name, namespace)` | Inspect one StatefulSet's rollout status, governing Service name, pod selector and container ports. |
 | `get_ds(name, namespace)` | Inspect one DaemonSet's rollout status. |
 | `get_rs(name, namespace)` | Inspect one ReplicaSet. |
 | `get_job(name, namespace)` | Inspect one Job. |
