@@ -17,6 +17,18 @@ class RunRequest(BaseModel):
 
 app = FastAPI(title="Orchestrator Agent", version="2.0.0")
 
+
+def _trim_history(history: list[dict], max_messages: int) -> list[dict]:
+    """Trim only at user-turn boundaries so assistant tool_calls keep their tool results."""
+    if len(history) <= max_messages:
+        return history
+    starts = [i for i, item in enumerate(history) if item.get("role") == "user"]
+    while len(history) > max_messages and len(starts) > 1:
+        history = history[starts[1]:]
+        starts = [i for i, item in enumerate(history) if item.get("role") == "user"]
+    return history
+
+
 @app.get("/health/live")
 async def live():
     return {"status": "ok", "service": "orchestrator-agent"}
@@ -224,12 +236,27 @@ async def chat(ws: WebSocket):
                             await reader
                         except asyncio.CancelledError:
                             pass
-                answer, executions, _ = await task
-                history = (history + [{"role":"user","content":request},
-                                       {"role":"assistant","content":answer}])[-settings.max_history_messages:]
+                answer, executions, turn_messages = await task
+                # agent.run returns the complete OpenAI-compatible transcript,
+                # including tool_calls and their matching tool results. Keep it
+                # for the next user turn instead of saving only user/final text.
+                history = _trim_history(
+                    [item for item in turn_messages
+                     if item.get("role") in {"user", "assistant", "tool"}],
+                    settings.max_history_messages,
+                )
                 failed = sum(1 for item in executions if not item["success"])
-                status="incomplete" if answer.startswith(("Stopped because", "Execution incomplete:")) or failed else "completed"
-                await ws.send_text(f"[Final: {status}; {failed} action(s) failed, were rejected, or were deferred.]")
+                incomplete = (
+                    answer.startswith(("Stopped because", "Execution incomplete:"))
+                    or failed > 0
+                )
+                if incomplete and not executions:
+                    await ws.send_text("[Final: incomplete; requested operation was not executed.]")
+                else:
+                    status = "incomplete" if incomplete else "completed"
+                    await ws.send_text(
+                        f"[Final: {status}; {failed} action(s) failed, were rejected, or were not executed.]"
+                    )
             except WebSocketDisconnect:
                 task.cancel()
                 raise
