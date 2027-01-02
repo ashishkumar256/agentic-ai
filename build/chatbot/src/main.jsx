@@ -134,15 +134,15 @@ function MessageCard({ message }) {
     <div className="message-content">
       <div className={"message-body" + (isLong ? (expanded ? " expanded" : " collapsed") : "")}>
         {renderMarkdown(message.text)}
+        {isLong && <button
+          className="expand-message"
+          onClick={() => setExpanded((value) => !value)}
+          aria-label={expanded ? "Collapse message" : "Expand message"}
+          title={expanded ? "Collapse" : "Expand"}
+        >
+          {expanded ? <ChevronUp size={15}/> : <ChevronDown size={15}/>}
+        </button>}
       </div>
-      {isLong && <button
-        className="expand-message"
-        onClick={() => setExpanded((value) => !value)}
-        aria-label={expanded ? "Collapse message" : "Expand message"}
-        title={expanded ? "Collapse" : "Expand"}
-      >
-        {expanded ? <ChevronUp size={15}/> : <ChevronDown size={15}/>}
-      </button>}
     </div>
   </article>;
 }
