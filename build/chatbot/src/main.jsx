@@ -78,9 +78,9 @@ function renderInlineMarkdown(value, keyPrefix) {
 
 function splitTaskPlan(value) {
   const text = String(value);
-  const match = text.match(/^\\s*(?:#{1,6}\\s*)?\\*\\*Task Plan\\*\\*\\s*\\n([\\s\\S]*?)(?:\\n\\s*---{3,}\\s*\\n|\\s*$)/i);
+  const match = text.match(/^\s*(?:#{1,6}\s*)?\*\*Task Plan\*\*\s*\n([\s\S]*?)(?:\n\s*---{3,}\s*\n|\s*$)/i);
   if (!match) return null;
-  const taskPlan = "**Task Plan**\\n" + match[1].trim();
+  const taskPlan = match[1].trim();
   const remainder = text.slice(match[0].length).trim();
   return { taskPlan, remainder };
 }
@@ -251,7 +251,14 @@ function App() {
       } else if (value.startsWith("[Action:")) {
         addMessage("action", formatActionFrame(value));
       } else if (value.startsWith("[Agent]")) {
-        addMessage("agent", value.replace(/^\[Agent\]\s*/, ""));
+        const content = value.replace(/^\[Agent\]\s*/, "");
+        const split = splitTaskPlan(content);
+        if (split) {
+          addMessage("tasks", split.taskPlan);
+          if (split.remainder) addMessage("status", split.remainder);
+        } else {
+          addMessage("agent", content);
+        }
       } else if (value.startsWith("[Tasks]")) {
         let taskText = value.replace(/^\[Tasks\]\s*/, "");
         try {
