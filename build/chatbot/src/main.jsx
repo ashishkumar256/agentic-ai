@@ -231,9 +231,9 @@ function App() {
         setBusy(false);
         setApproval(null);
       } else if (parsedMessage && parsedMessage.type === "approval_required") {
-        const formattedDetail = formatApprovalPayload(parsedMessage);
-        pendingApprovalText.current = formattedDetail;
-        addMessage("detail", formattedDetail);
+        // Keep the resource manifest inside its single approval card; do not
+        // render a duplicate detail message for the same resource.
+        pendingApprovalText.current = formatApprovalPayload(parsedMessage);
       } else if (value.trim() === "Approve this action? [y/n]:") {
         setApproval({ yaml: pendingApprovalText.current });
         pendingApprovalText.current = "";
@@ -263,9 +263,7 @@ function App() {
       } else {
         // The current Agent contract sends approval details in a text frame
         // immediately before its approval prompt.
-        const formattedDetail = formatApprovalDetail(value);
-        pendingApprovalText.current = formattedDetail;
-        addMessage("detail", formattedDetail);
+        pendingApprovalText.current = formatApprovalDetail(value);
       }
     };
   }
