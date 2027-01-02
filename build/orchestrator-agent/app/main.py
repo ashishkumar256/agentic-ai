@@ -252,6 +252,8 @@ async def chat(ws: WebSocket):
                 )
                 if answer.startswith("Execution incomplete: The requested change was not executed."):
                     await ws.send_text("[Final: incomplete; requested state change was not executed.]")
+                elif answer.startswith("Execution incomplete: The change was applied, but"):
+                    await ws.send_text("[Final: incomplete; change applied but end state was not verified.]")
                 elif incomplete and not executions:
                     await ws.send_text("[Final: incomplete; requested operation was not executed.]")
                 else:
