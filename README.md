@@ -46,11 +46,12 @@ The LLM chooses tools and recovery actions from the discovered tool definitions 
 2. Split the request internally into the minimum useful outcome-oriented tasks. Do not create artificial micro-tasks.
 3. Discover the tools relevant to the request.
 4. Gather independent read-only information together in a single model tool-call batch where possible.
-5. Re-plan from the gathered facts; do not execute a plan based on assumptions.
-6. Execute dependency-aware actions. If a model response mixes reads and mutations, the orchestrator performs the reads first and defers mutations for a new model decision.
-7. Execute at most one state-changing operation per model decision. The LLM must evaluate its result before choosing another mutation.
-8. On failure, return compact error evidence to the LLM. The LLM chooses the next diagnostic or recovery tool; there is no fixed Kubernetes troubleshooting sequence.
-9. Verify the requested outcome with targeted checks before reporting completion.
+5. Reuse prior turns' actual tool calls, arguments, results and manifests. Follow-up requests must not rediscover facts already established by successful operations.
+6. Re-plan from prior evidence plus genuinely missing facts; do not execute a plan based on assumptions.
+7. Execute dependency-aware actions. If a model response mixes reads and mutations, the orchestrator performs the reads first and defers mutations for a new model decision.
+8. Execute at most one state-changing operation per model decision. The LLM must evaluate its result before choosing another mutation.
+9. On failure, return compact error evidence to the LLM. The LLM chooses the next diagnostic or recovery tool; there is no fixed Kubernetes troubleshooting sequence. Repeated identical workload diagnostics within one request reuse the first successful result.
+10. Verify the requested outcome with targeted reads after the mutation. A mutation request cannot be reported completed when no state-changing tool ran or when no subsequent read verified the end state.
 
 The task split and plan are currently prompt-guided rather than stored as a separate typed task graph. This is an intentional first implementation boundary; a typed plan should be introduced only if tests demonstrate that it improves reliability.
 
@@ -79,12 +80,12 @@ Use `get_<resource>` when the resource identity is known.
 | `get_ns(name)` | Check one namespace; returns `<name> ns exists` or `<name> ns does not exist`. |
 | `get_pod(name, namespace)` | Inspect one Pod, its container states, restarts, node and owner chain. |
 | `get_deploy(name, namespace)` | Inspect one Deployment's rollout status. |
-| `get_sts(name, namespace)` | Inspect one StatefulSet's rollout status. |
+| `get_sts(name, namespace)` | Inspect one StatefulSet's rollout status, governing Service name and pod selector. |
 | `get_ds(name, namespace)` | Inspect one DaemonSet's rollout status. |
 | `get_rs(name, namespace)` | Inspect one ReplicaSet. |
 | `get_job(name, namespace)` | Inspect one Job. |
 | `get_cronjob(name, namespace)` | Inspect one CronJob. |
-| `get_svc(name, namespace)` | Inspect one Service. |
+| `get_svc(name, namespace)` | Inspect one Service's type, cluster IP, ports, selector and ready/not-ready endpoints. |
 | `get_pvc(name, namespace)` | Inspect one PVC. |
 | `get_pv(name)` | Inspect one PV. |
 | `get_storage_class(name)` | Inspect one StorageClass. |
@@ -250,7 +251,9 @@ End-to-end acceptance sequence:
 8. Deploy PostgreSQL with persistent storage; verify StatefulSet → Pod → PVC status.
 9. Cause or reproduce a failure and verify the LLM chooses diagnostics/recovery from the actual error.
 10. Verify approval, rejection, no rejected-action retry, and no HTTP mutation without approval.
-11. Confirm responses stay targeted and bounded.
+11. Create a Service for an existing StatefulSet in a follow-up turn; confirm the original manifest selector and `serviceName` are reused without asking the user again, and verify the Service endpoints.
+12. Confirm a mutation request that receives only a clarifying question and performs no mutation is reported as incomplete, never completed.
+13. Confirm responses stay targeted and bounded.
 
 ## Optional RAG integration
 
